@@ -1836,6 +1836,14 @@ function goHome() {
   renderRecent();
 }
 
+// 나가기: 읽던 곳·필기는 이미 저장되어 있으니, 하던 일을 멈추고 처음 화면(최근 문서 목록)으로
+function exitDocument() {
+  if (speech.mode) stopSpeech();
+  closeDict();
+  goHome();
+  toast('읽던 곳을 기억해 두었습니다');
+}
+
 async function renderRecent() {
   const list = await store.listRecent();
   $('recentTitle').hidden = !list.length;
@@ -1888,6 +1896,8 @@ function init() {
   $('fnBigger').onclick = () => setFontScale(settings.fontScale * 1.1);
   $('fnMenu').onclick = openMenu;
   $('fnClose').onclick = () => showFnBar(false);
+  $('fnExit').onclick = exitDocument;
+  $('origExit').onclick = exitDocument;
   $('dictClose').onclick = () => { closeDict(); clearWordHL(); };
 
   $('fnWords').onclick = openWordbook;
