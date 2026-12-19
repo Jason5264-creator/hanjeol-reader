@@ -557,15 +557,20 @@ body.flow-on #figRefs { display: none !important; }
 }
 #dictChip[hidden] { display: none; }
 
-/* 가장자리 넘기기 표시 ‹ › (누르는 동안 반투명하게) */
+/* 가장자리 넘기기 표시: 누르는 동안 ( ) 모양의 연한 곡선 */
 .edge-hint {
   position: absolute; top: 0; bottom: 0; width: var(--edge-w, 72px); z-index: 4; pointer-events: none;
   display: flex; align-items: center; justify-content: center;
-  font-size: 64px; line-height: 1; color: rgba(255,255,255,.75); text-shadow: 0 1px 6px rgba(0,0,0,.6);
-  opacity: 0; transition: opacity .25s ease;
+  opacity: 0; transition: opacity .3s ease;
 }
-#edgeL { left: 0; background: linear-gradient(to right, rgba(255,255,255,.14), transparent); }
-#edgeR { right: 0; background: linear-gradient(to left, rgba(255,255,255,.14), transparent); }
-.edge-hint.on { opacity: .55; transition: opacity .06s ease; }
-.edge-hint.go { opacity: .9; transition: opacity .06s ease; }
+.edge-hint i {
+  display: block; width: 22px; height: min(150px, 22vh); border-radius: 50%;
+  border: 2.5px solid transparent; filter: blur(.4px);
+}
+#edgeL { left: 0; }
+#edgeR { right: 0; }
+#edgeL i { border-left-color: color-mix(in srgb, var(--fg, #ece8df) 70%, transparent); }
+#edgeR i { border-right-color: color-mix(in srgb, var(--fg, #ece8df) 70%, transparent); }
+.edge-hint.on { opacity: .28; transition: opacity .08s ease; }
+.edge-hint.go { opacity: .45; transition: opacity .08s ease; }
 body.flow-on .edge-hint { display: none; }

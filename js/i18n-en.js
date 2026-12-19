@@ -505,7 +505,7 @@ export const EN = {
   "보여 주지 않기 (표 글은 구절로 읽기)": "Don't show (read table text as verses)",
   "화면에 맞추기": "Fit to screen",
   "최신 버전 확인": "Check for updates",
-  "가장자리를 누르거나 안쪽으로 밀어 구절 넘기기 (오른쪽 ›, 왼쪽 ‹)": "Tap an edge or swipe in from it to turn verses (right ›, left ‹)",
+  "가장자리를 누르거나 안쪽으로 밀어 구절 넘기기 (오른쪽 ), 왼쪽 ( )": "Tap an edge or swipe in from it to turn verses (right ), left ( )",
   "⬆ v{0}로 업데이트": "⬆ Update to v{0}",
   "인터넷에 연결되어 있지 않습니다": "You are offline",
   "버전을 확인하지 못했습니다": "Could not check the version",

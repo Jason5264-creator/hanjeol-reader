@@ -30,8 +30,8 @@ switch with **🌐 한국어 / English** on the home screen or ⚙ Settings → 
 
 | Gesture | Action |
 |---|---|
-| Tap the right edge · swipe left from it | Next verse (a translucent `›` shows while pressing) |
-| Tap the left edge · swipe right from it | Previous verse (a translucent `‹` shows while pressing) |
+| Tap the right edge · swipe left from it | Next verse (a faint `)` curve shows while pressing) |
+| Tap the left edge · swipe right from it | Previous verse (a faint `(` curve shows while pressing) |
 | Tap (middle) | Next verse |
 | Double tap | Original view (shows the current sentence). Tap a sentence there → read from that verse |
 | Swipe right / down | Next verse |
