@@ -29,6 +29,7 @@ const DEFAULTS = {
   photo: false, photoOpacity: 25, photoBlur: 0, photoFit: 'cover', photoSize: 45, font: 'sans', align: 'center', seg: 'sentence',
   gestures: { tap: 'next', double: 'original', left: 'prev', right: 'next', up: 'prev', down: 'next', long: 'draw' },
   penDraws: true, context: false, tool: 'hl-yellow', origZoom: 1,
+  flowScale: 1, flowFull: true,   // 화면가득 보기: 글자 크기 · 전체 화면
   ink: {},   // 필기 도구 굵기·투명도·선 모양 (ink.js DEFAULT_OPTS 위에 덮어씀) dimPdf: true,
   dict: { koWikt: true, freeDict: true, enWikt: true },
   ttsRate: 1, voice: { ko: '', en: '' }, ttsWordHL: true, micAuto: true, micLang: 'auto', micRecord: false, skipPageNums: true, skipNoteMarks: true, skipNotes: true,
@@ -98,6 +99,7 @@ function backStep() {
   for (const d of ['menu', 'noteDialog', 'marksDialog', 'decoDialog', 'inkDialog', 'recDialog']) if ($(d).open) { $(d).close(); return; }
   if (!$('dictSheet').hidden || state.dictMode) { setDictMode(false); closeDict(); clearWordHL(); return; }
   if (state.drawMode) { setDrawMode(false); return; }
+  if (state.screen === 'reader' && state.flow && !state.fnbar) { setFlow(false); return; }
   if (state.screen === 'original') { closeOriginal(); return; }
   if (state.screen === 'wordbook') {
     if (!$('review').hidden) { $('review').hidden = true; renderWordbook(); return; }
@@ -164,6 +166,7 @@ const verseKey = v => `${v.p}:${v.s}`;
 /* ================= 문서 열기 ================= */
 
 async function openFile(file, fromRecent = false) {
+  if (state.flow) setFlow(false);
   busy(true, `"${file.name}" 여는 중…`);
   try {
     const doc = await parseFile(file);
@@ -1471,6 +1474,7 @@ const ACTIONS = {
   fnbar:    ['기능키 줄 보이기·숨기기', () => showFnBar(!state.fnbar)],
   menu:     ['설정 열기', () => openMenu()],
   draw:     ['필기 (형광펜·색연필)', () => setDrawMode(true)],
+  flow:     ['화면가득 보기 (위아래로 밀어 읽기)', () => setFlow(!state.flow)],
   tts:      ['읽어주기 시작·멈춤', () => (speech.mode === 'tts' ? stopSpeech() : startTts())],
   dict:     ['사전 켜기·끄기', () => { showFnBar(true); setDictMode(!state.dictMode); }],
   words:    ['단어장', () => openWordbook()],
@@ -1851,6 +1855,7 @@ function openMenu() {
   $('sDictFree').checked = settings.dict.freeDict;
   $('sDictEn').checked = settings.dict.enWikt;
   $('sContext').checked = settings.context;
+  $('sFlowFull').checked = settings.flowFull;
   $('jumpNum').max = state.verses.length;
   $('jumpNum').value = state.idx + 1;
   $('menu').showModal();
@@ -2608,6 +2613,7 @@ function bindMenu() {
   for (const [id, k] of [['sDictKo', 'koWikt'], ['sDictFree', 'freeDict'], ['sDictEn', 'enWikt']]) {
     $(id).onchange = e => { settings.dict[k] = e.target.checked; saveSettings(); };
   }
+  $('sFlowFull').onchange = e => { settings.flowFull = e.target.checked; saveSettings(); };
   $('sContext').onchange = e => { settings.context = e.target.checked; saveSettings(); renderContext(); syncInkFrame(); };
   // 구절 나누는 방식이 바뀌면 다시 나누고 읽던 자리 유지
   const resegmentKeep = () => {
@@ -2893,9 +2899,141 @@ function bindRecFile() {
   $('recOneInput').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importOneRecording(f); };
 }
 
+/* ================= 화면가득 보기 ================= */
+// 한 구절씩이 아니라 문서 전체를 화면 가득 이어서 보여 주고, 위아래로 밀어 읽는다.
+// 톡 = 그 구절 고르기, 톡톡 = 그 구절부터 한절 보기. 나올 때는 맨 위에 보이던 구절로 돌아간다.
+let flowFor = null, flowFS = false, flowRaf = 0, flowTap = null;
+
+function flowFontPx() { return Math.round(18 * settings.flowScale); }
+
+function buildFlow() {
+  const box = $('flowText');
+  box.textContent = '';
+  const frag = document.createDocumentFragment();
+  let para = null, lastP = null;
+  state.verses.forEach((v, i) => {
+    if (v.p !== lastP) { para = document.createElement('p'); frag.appendChild(para); lastP = v.p; }
+    else para.appendChild(document.createTextNode(' '));
+    const sp = document.createElement('span');
+    sp.className = 'fv';
+    sp.dataset.i = i;
+    sp.textContent = v.text;
+    const k = verseKey(v), d = state.decos?.[k];
+    if (d) styleDecoEl(sp, d);
+    if (state.marks?.[k]) sp.classList.add('bm');
+    if (state.notes?.[k]) { sp.classList.add('nt'); sp.title = state.notes[k].text; }
+    if (d?.icon) sp.dataset.icon = d.icon;
+    if (state.ink?.[k]?.length) sp.classList.add('ik');
+    para.appendChild(sp);
+  });
+  box.appendChild(frag);
+  flowFor = state.verses;
+}
+
+function flowSpan(i) { return $('flowText').querySelector(`.fv[data-i="${i}"]`); }
+
+function markFlowCur(i) {
+  $('flowText').querySelector('.fv.cur')?.classList.remove('cur');
+  flowSpan(i)?.classList.add('cur');
+}
+
+// 화면 위쪽에 보이는 구절 번호: 구절들은 위에서 아래로 놓이므로, 아랫변이 기준선을 넘는 첫 구절을 반으로 나눠 찾기
+function flowTopIndex() {
+  const spans = $('flowText').children.length ? $('flowText').getElementsByClassName('fv') : [];
+  if (!spans.length) return state.idx;
+  const line = $('flow').getBoundingClientRect().top + 40;
+  let lo = 0, hi = spans.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (spans[mid].getBoundingClientRect().bottom > line) hi = mid; else lo = mid + 1;
+  }
+  return +spans[lo].dataset.i;
+}
+
+function syncFlowCount() {
+  flowRaf = 0;
+  const i = flowTopIndex();
+  state.flowIdx = i;
+  const n = state.verses.length;
+  $('count').textContent = `${i + 1} / ${n}`;
+  $('bar').style.width = `${n ? ((i + 1) / n) * 100 : 0}%`;
+}
+
+function setFlowScale(s) {
+  const keep = state.flow ? flowTopIndex() : null;
+  settings.flowScale = Math.max(0.6, Math.min(2.5, s));
+  saveSettings();
+  $('flowText').style.fontSize = flowFontPx() + 'px';
+  if (keep != null) flowSpan(keep)?.scrollIntoView({ block: 'start' });
+  toast(`글자 ${Math.round(settings.flowScale * 100)}%`, 900);
+}
+
+function setFlow(on) {
+  if (on === !!state.flow || (on && !state.verses.length)) return;
+  if (on) {
+    if (speech.mode) stopSpeech();
+    setDrawMode(false); setDictMode(false); closeDict();
+    state.flow = true;
+    buildFlow();   // 책갈피·표시가 바뀌었을 수 있으니 열 때마다 새로
+    $('flowText').style.fontSize = flowFontPx() + 'px';
+    $('flow').hidden = false;
+    $('flowExit').hidden = false;
+    document.body.classList.add('flow-on');
+    markFlowCur(state.idx);
+    state.flowPick = state.idx;
+    flowSpan(state.idx)?.scrollIntoView({ block: 'start' });
+    $('flow').scrollTop -= 60;
+    $('flow').focus({ preventScroll: true });
+    syncFlowCount();
+    if (settings.flowFull && document.fullscreenEnabled && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen({ navigationUI: 'hide' }).then(() => { flowFS = true; }).catch(() => {});
+    }
+  } else {
+    // 고른(톡 한) 구절이 화면에 보이면 그 구절로, 아니면 맨 위에 보이던 구절로
+    const pick = state.flowPick != null && flowSpan(state.flowPick);
+    const pr = pick && pick.getBoundingClientRect();
+    const i = pr && pr.bottom > 0 && pr.top < innerHeight ? state.flowPick : (state.flowIdx ?? state.idx);
+    state.flowPick = null;
+    state.flow = false;
+    $('flow').hidden = true;
+    $('flowExit').hidden = true;
+    document.body.classList.remove('flow-on');
+    if (flowFS && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    flowFS = false;
+    state.flowIdx = null;
+    if (state.screen === 'reader') showVerse(i);
+  }
+  $('fnFlow').classList.toggle('on', !!state.flow);
+}
+
+function bindFlow() {
+  const f = $('flow');
+  f.addEventListener('scroll', () => { if (!flowRaf) flowRaf = requestAnimationFrame(syncFlowCount); }, { passive: true });
+  f.addEventListener('click', e => {
+    const sp = e.target.closest('.fv');
+    if (!sp) return;
+    const i = +sp.dataset.i, now = performance.now();
+    if (flowTap && flowTap.i === i && now - flowTap.t < DOUBLE_MS + 100) {
+      // 톡톡 → 그 구절부터 한절 보기
+      flowTap = null;
+      state.flowPick = i;
+      setFlow(false);
+      return;
+    }
+    flowTap = { i, t: now };
+    state.flowPick = i;
+    markFlowCur(i);
+    state.idx = i;
+    store.save('pos:' + state.id, { p: state.verses[i].p, s: state.verses[i].s });
+  });
+  // 전체 화면을 사용자가 밖에서 끈 경우
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) flowFS = false; });
+}
+
 /* ================= 시작 화면 ================= */
 
 function goHome() {
+  if (state.flow) setFlow(false);
   show('home');
   setDrawMode(false);
   showFnBar(false);
@@ -2964,8 +3102,11 @@ function init() {
   $('fnDict').onclick = () => setDictMode(!state.dictMode);
   $('fnPen').onclick = () => setDrawMode(true);
   $('fnOrig').onclick = () => openOriginal();
-  $('fnSmaller').onclick = () => setFontScale(settings.fontScale / 1.1);
-  $('fnBigger').onclick = () => setFontScale(settings.fontScale * 1.1);
+  $('fnFlow').onclick = () => { showFnBar(false); setFlow(!state.flow); };
+  $('flowExit').onclick = () => setFlow(false);
+  bindFlow();
+  $('fnSmaller').onclick = () => (state.flow ? setFlowScale(settings.flowScale / 1.1) : setFontScale(settings.fontScale / 1.1));
+  $('fnBigger').onclick = () => (state.flow ? setFlowScale(settings.flowScale * 1.1) : setFontScale(settings.fontScale * 1.1));
   $('fnMenu').onclick = openMenu;
   $('fnClose').onclick = () => showFnBar(false);
   $('fnExit').onclick = exitDocument;
@@ -3060,7 +3201,15 @@ function init() {
   // 키보드
   addEventListener('keydown', e => {
     if ($('menu').open || e.target.matches('input, select, textarea')) return;
+    if (state.screen === 'reader' && state.flow) {
+      // 화면가득 보기: 화살표·스페이스는 그대로 스크롤
+      if (e.key === 'Escape' || e.key === 'f') setFlow(false);
+      else if (e.key === '+' || e.key === '=') setFlowScale(settings.flowScale * 1.1);
+      else if (e.key === '-') setFlowScale(settings.flowScale / 1.1);
+      return;
+    }
     if (state.screen === 'reader') {
+      if (e.key === 'f') { setFlow(true); return; }
       if (['ArrowRight', 'ArrowDown', 'PageDown', ' '].includes(e.key)) { e.preventDefault(); next(); }
       else if (['ArrowLeft', 'ArrowUp', 'PageUp'].includes(e.key)) { e.preventDefault(); prev(); }
       else if (e.key === 'Enter' || e.key === 'o') openOriginal();

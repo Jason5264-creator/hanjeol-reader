@@ -440,3 +440,29 @@ body.has-photo #verse { text-shadow: 0 0 3px var(--bg), 0 0 10px var(--bg); }  /
 #origContent .page .oicon { position: absolute; z-index: 2; font-size: 18px; line-height: 1; }
 .page .dl { position: absolute; pointer-events: none; border-bottom-width: 3px; }
 #marksList li .go .t.deco { text-underline-offset: .25em; text-decoration-thickness: 2px; }
+
+/* ---------- 화면가득 보기 ---------- */
+#flow {
+  position: absolute; inset: 0; z-index: 4; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  background: var(--bg); color: var(--fg); outline: none; touch-action: pan-y;
+  padding: calc(18px + env(safe-area-inset-top, 0px)) 0 calc(90px + var(--safe-b));
+}
+body:has(#bgPhoto:not([hidden])) #flow { background: transparent; }
+#flowText { max-width: 42em; margin: 0 auto; padding: 0 18px; line-height: 1.75; word-break: keep-all; overflow-wrap: anywhere; }
+#flowText p { margin: 0 0 1em; }
+#flowText .fv { border-radius: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+#flowText .fv.cur { box-shadow: 0 0 0 2px color-mix(in srgb, var(--fg) 35%, transparent); }
+#flowText .fv.bm::before { content: "🔖"; font-size: .8em; margin-right: .15em; }
+#flowText .fv[data-icon]::before { content: attr(data-icon); font-size: .8em; margin-right: .15em; }
+#flowText .fv.bm[data-icon]::before { content: "🔖" attr(data-icon); }
+#flowText .fv.nt::after { content: "📝"; font-size: .75em; margin-left: .15em; }
+#flowText .fv.ik { text-decoration-line: underline; text-decoration-style: dotted; text-decoration-color: color-mix(in srgb, var(--fg) 45%, transparent); }
+#flowExit {
+  position: absolute; left: 12px; bottom: calc(12px + var(--safe-b)); z-index: 6;
+  background: rgba(30,30,34,.88); color: #ece8df; border: 1px solid #3a3a40; border-radius: 999px; padding: 9px 14px; font-size: .88rem;
+}
+body.flow-on #bmRibbon, body.flow-on #verseIcon, body.flow-on #postit, body.flow-on #myVoice { display: none !important; }
+body:has(#fnbar:not([hidden])) #flowExit { display: none; }
+/* 화면가득 보기에서는 글 위에 떠 있으므로 판을 깔아 겹쳐도 읽히게 */
+body.flow-on #count { background: rgba(30,30,34,.85); color: #cfcbc3; padding: 3px 9px; border-radius: 999px; opacity: .95; bottom: calc(22px + var(--safe-b)); }
+body.flow-on #menuBtn { background: rgba(30,30,34,.85); color: #ece8df; border-color: #3a3a40; opacity: .9; }
