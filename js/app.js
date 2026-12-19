@@ -67,7 +67,42 @@ function show(screen) {
   if (screen !== 'reader' && speech.mode) stopSpeech();
   state.screen = screen;
   for (const s of ['home', 'reader', 'original', 'wordbook']) $(s).hidden = s !== screen;
+  syncBackGuard();
 }
+
+/* ================= 휴대폰 뒤로 가기 ================= */
+// 처음 화면이 아닐 때는 방문 기록에 표시를 하나 쌓아 둔다. 뒤로 가기를 누르면 그 표시가 빠지면서
+// popstate 가 오고, 앱은 한 단계씩 되돌아간다(창 닫기 → 원본에서 읽기로 → 문서 닫기).
+// 처음 화면에서는 표시가 없으므로 뒤로 가기를 누르면 앱을 나간다.
+let ignorePops = 0;
+
+function syncBackGuard() {
+  const need = state.screen !== 'home';
+  const has = history.state?.hanjeol === true;
+  if (need && !has) history.pushState({ hanjeol: true }, '');
+  else if (!need && has) { ignorePops++; history.back(); }   // 버튼으로 처음 화면에 왔으면 표시를 치운다
+}
+
+function backStep() {
+  if ($('menu').open) { $('menu').close(); return; }
+  if (!$('dictSheet').hidden || state.dictMode) { setDictMode(false); closeDict(); clearWordHL(); return; }
+  if (state.drawMode) { setDrawMode(false); return; }
+  if (state.screen === 'original') { closeOriginal(); return; }
+  if (state.screen === 'wordbook') {
+    if (!$('review').hidden) { $('review').hidden = true; renderWordbook(); return; }
+    closeWordbook(); return;
+  }
+  if (state.screen === 'reader') {
+    if (state.fnbar) { showFnBar(false); return; }
+    exitDocument();
+  }
+}
+
+window.addEventListener('popstate', () => {
+  if (ignorePops > 0) { ignorePops--; return; }
+  backStep();
+  syncBackGuard();
+});
 
 // 빨리 고르기 색: [배경, 글자, 이름]
 const SWATCHES = [
@@ -1875,6 +1910,7 @@ async function renderRecent() {
 /* ================= 연결 ================= */
 
 function init() {
+  syncBackGuard();
   applySettings();
   loadPhoto();
   buildToolbar();
