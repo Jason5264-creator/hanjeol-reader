@@ -2,6 +2,7 @@ import { parseFile, textToParagraphs, renderPdfPage, pdfPageSize, pdfRangeRects,
 import { segmentDocument } from './segment.js';
 import { InkLayer, TOOLS } from './ink.js';
 import * as store from './storage.js';
+import { lookup, cleanWord, wordLang, externalLinks } from './dict.js';
 
 const $ = id => document.getElementById(id);
 
@@ -20,8 +21,10 @@ const SAMPLE_TEXT = `한절 리더에 오신 것을 환영합니다.
 const DEFAULTS = {
   fontScale: 1, theme: 'black', font: 'sans', align: 'center', seg: 'sentence',
   swipe: 'right-next', penDraws: true, context: false, tool: 'hl-yellow', origZoom: 1, dimPdf: true,
+  dict: { koWikt: true, freeDict: true, enWikt: true },
 };
 const settings = { ...DEFAULTS, ...store.load('settings', {}) };
+settings.dict = { ...DEFAULTS.dict, ...settings.dict };
 const saveSettings = () => store.save('settings', settings);
 
 const state = {
@@ -29,6 +32,8 @@ const state = {
   ink: {},          // { "p:s": [strokes] }
   undo: [],         // 되돌리기용: 획을 넣은 구절 키
   drawMode: false,
+  fnbar: false,     // 기능키 줄
+  dictMode: false,  // 사전 모드
   screen: 'home',
 };
 
@@ -143,6 +148,7 @@ function showVerse(i, dir = 0) {
     $('count').textContent = `${i + 1} / ${n}`;
     $('bar').style.width = `${((i + 1) / n) * 100}%`;
     applyFont();
+    clearWordHL();
     ink.strokes = state.ink[verseKey(v)] ? [...state.ink[verseKey(v)]] : [];
     syncInkFrame();
     store.save('pos:' + state.id, { p: v.p, s: v.s });
@@ -245,6 +251,199 @@ function markTool() {
 function setDrawMode(on) {
   state.drawMode = on;
   $('toolbar').hidden = !on;
+  if (on) { setDictMode(false); closeDict(); }
+  $('fnbar').hidden = on || !state.fnbar;
+}
+
+/* ================= 기능키 줄 ================= */
+
+function showFnBar(on) {
+  state.fnbar = on;
+  $('fnbar').hidden = !on || state.drawMode;
+  if (!on) { setDictMode(false); closeDict(); }
+}
+
+/* ================= 사전 ================= */
+
+const wordSeg = typeof Intl !== 'undefined' && Intl.Segmenter ? new Intl.Segmenter('ko', { granularity: 'word' }) : null;
+let picked = null;      // { word, rects }
+let dictTimer = null;
+let dictShownFor = null;
+let dictReq = 0;
+
+function setDictMode(on) {
+  state.dictMode = on;
+  document.body.classList.toggle('dict-mode', on);
+  $('fnDict').classList.toggle('on', on);
+  if (!on) { clearWordHL(); closeDict(); }
+  else toast('낱말 위에 손가락을 대 보세요', 1400);
+}
+
+function caretAt(x, y) {
+  if (document.caretPositionFromPoint) {
+    const p = document.caretPositionFromPoint(x, y);
+    return p && { node: p.offsetNode, offset: p.offset };
+  }
+  if (document.caretRangeFromPoint) {
+    const r = document.caretRangeFromPoint(x, y);
+    return r && { node: r.startContainer, offset: r.startOffset };
+  }
+  return null;
+}
+
+// 화면 (x, y) 아래의 낱말 → { word, rects }
+function wordAt(x, y) {
+  const verse = $('verse');
+  const c = caretAt(x, y);
+  if (!c || c.node.nodeType !== 3 || !verse.contains(c.node)) return null;
+  const text = c.node.nodeValue;
+  const ranges = [];
+  if (wordSeg) {
+    for (const sg of wordSeg.segment(text)) if (sg.isWordLike) ranges.push([sg.index, sg.index + sg.segment.length]);
+  } else {
+    const re = /[\p{L}\p{N}'’-]+/gu; let m;
+    while ((m = re.exec(text))) ranges.push([m.index, m.index + m[0].length]);
+  }
+  for (const off of [c.offset, c.offset - 1]) {
+    const hit = ranges.find(([a, b]) => off >= a && off < b);
+    if (!hit) continue;
+    const r = document.createRange();
+    r.setStart(c.node, hit[0]); r.setEnd(c.node, hit[1]);
+    const rects = [...r.getClientRects()];
+    const pad = 14;
+    if (!rects.some(q => x >= q.left - pad && x <= q.right + pad && y >= q.top - pad && y <= q.bottom + pad)) continue;
+    const word = cleanWord(text.slice(hit[0], hit[1]));
+    if (word) return { word, rects, start: hit[0] };
+  }
+  return null;
+}
+
+function clearWordHL() { $('wordHL').innerHTML = ''; picked = null; }
+
+function showWordHL(p) {
+  const box = $('wordHL');
+  box.innerHTML = '';
+  const o = $('stage').getBoundingClientRect();
+  for (const q of p.rects) {
+    const d = document.createElement('div');
+    Object.assign(d.style, { left: (q.left - o.left - 3) + 'px', top: (q.top - o.top - 2) + 'px', width: (q.width + 6) + 'px', height: (q.height + 4) + 'px' });
+    box.appendChild(d);
+  }
+}
+
+// 손가락이 낱말 위에 있을 때마다 호출: 같은 낱말에 잠시 머무르면 사전을 띄운다
+function dictPoint(x, y, immediate) {
+  const p = wordAt(x, y);
+  if (!p) return;
+  const same = picked && picked.word === p.word && picked.start === p.start;
+  picked = p;
+  showWordHL(p);
+  clearTimeout(dictTimer);
+  if (immediate) openDict(p);
+  else if (!same || dictShownFor !== p) dictTimer = setTimeout(() => openDict(p), 350);
+}
+
+function closeDict() {
+  $('dictSheet').hidden = true;
+  dictShownFor = null;
+  dictReq++;
+}
+
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+
+function openDict(p) {
+  if (dictShownFor && dictShownFor.word === p.word && !$('dictSheet').hidden) return;
+  dictShownFor = p;
+  const req = ++dictReq;
+  const sheet = $('dictSheet');
+  const word = p.word;
+  const lang = wordLang(word);
+  // 낱말이 화면 아래쪽에 있으면 결과 창을 위쪽에
+  // 결과 창은 낱말을 가리지 않도록 낱말 반대쪽에
+  const top = Math.min(...p.rects.map(q => q.top)), bottom = Math.max(...p.rects.map(q => q.bottom));
+  const atTop = (top + bottom) / 2 > innerHeight / 2;
+  sheet.classList.toggle('top', atTop);
+  const room = atTop ? top - 24 : innerHeight - bottom - (state.fnbar ? 100 : 24);
+  sheet.style.maxHeight = Math.max(180, Math.min(room, innerHeight * 0.6)) + 'px';
+  sheet.style.bottom = atTop ? '' : (state.fnbar ? '' : '16px');
+  sheet.hidden = false;
+  $('dictWord').textContent = word;
+  $('dictPhon').textContent = '';
+  $('dictSpeak').hidden = !('speechSynthesis' in window);
+  $('dictSpeak').onclick = () => speak(word, lang);
+  const body = $('dictBody');
+  body.innerHTML = '';
+  body.scrollTop = 0;
+  const enabled = settings.dict;
+  if (!enabled.koWikt && !enabled.freeDict && !enabled.enWikt) {
+    body.appendChild(el('p', 'none', '설정에서 사전을 하나 이상 켜 주세요.'));
+  } else {
+    body.appendChild(el('p', 'loading', '찾는 중…'));
+  }
+  const links = $('dictLinks');
+  links.innerHTML = '';
+  for (const [label, href] of externalLinks(word, lang)) {
+    const a = el('a', null, label + ' ↗');
+    a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer';
+    links.appendChild(a);
+  }
+
+  let found = 0, done = 0;
+  lookup(word, enabled, part => {
+    if (req !== dictReq) return;
+    body.querySelector('.loading')?.remove();
+    done++;
+    const sec = el('div', 'dsec');
+    const src = el('div', 'dsrc');
+    src.appendChild(el('span', null, part.label));
+    if (part.result?.link) {
+      const a = el('a', null, '원문 ↗'); a.href = part.result.link; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      src.appendChild(a);
+    }
+    sec.appendChild(src);
+    if (part.error) sec.appendChild(el('p', 'err', part.error));
+    else if (!part.result) sec.appendChild(el('p', 'none', '이 사전에는 없습니다.'));
+    else {
+      found++;
+      const res = part.result;
+      if (res.word && res.word.toLowerCase() !== word.toLowerCase()) {
+        sec.appendChild(el('p', 'base', `→ 기본형 "${res.word}"`));
+        $('dictWord').textContent = `${word} (${res.word})`;
+      }
+      if (res.phonetic) $('dictPhon').textContent = res.phonetic;
+      let ol = null;
+      for (const it of res.items) {
+        if (it.head) { sec.appendChild(el('h4', it.lang ? 'lang' : null, it.head)); ol = null; continue; }
+        if (!ol) { ol = el('ol'); sec.appendChild(ol); }
+        const li = el('li', it.small ? 'small' : null, it.text);
+        if (it.example) { li.appendChild(document.createElement('br')); li.appendChild(el('span', 'ex', it.example)); }
+        ol.appendChild(li);
+      }
+    }
+    // 순서: 찾은 결과 먼저, 그 안에서는 영한·국어 → 영영 → 한영
+    const order = { koWikt: 0, freeDict: 1, enWikt: 2 }[part.id] ?? 3;
+    sec.dataset.rank = (part.result ? 0 : 10) + order;
+    const after = [...body.querySelectorAll('.dsec')].find(x => +x.dataset.rank > +sec.dataset.rank);
+    body.insertBefore(sec, after || null);
+  }).then(() => {
+    if (req !== dictReq) return;
+    body.querySelector('.loading')?.remove();
+    if (!done) body.appendChild(el('p', 'none', '찾을 수 없습니다.'));
+  });
+}
+
+function speak(word, lang) {
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(word);
+    u.lang = lang === 'ko' ? 'ko-KR' : lang === 'en' ? 'en-US' : '';
+    speechSynthesis.speak(u);
+  } catch {}
 }
 
 function persistInk() {
@@ -295,6 +494,11 @@ stage.addEventListener('pointerdown', e => {
   if (ptrs.size > 2) return;
 
   const base = { id: e.pointerId, x0: e.clientX, y0: e.clientY, t0: performance.now(), pen: e.pointerType === 'pen', max: 0 };
+  if (state.dictMode) {
+    g = { ...base, type: 'dict' };
+    dictPoint(e.clientX, e.clientY, false);
+    return;
+  }
   if (state.drawMode || (base.pen && settings.penDraws)) {
     g = { ...base, type: 'draw' };
     syncInkFrame();
@@ -329,6 +533,7 @@ stage.addEventListener('pointermove', e => {
   const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
   g.max = Math.max(g.max, Math.hypot(dx, dy));
 
+  if (g.type === 'dict') { dictPoint(e.clientX, e.clientY, false); return; }
   if (g.type === 'draw') {
     const evs = e.getCoalescedEvents?.() || [e];
     for (const ce of evs) ink.move(ce.clientX, ce.clientY, ce.pointerType === 'pen' ? ce.pressure : 0.5);
@@ -338,7 +543,9 @@ stage.addEventListener('pointermove', e => {
     clearTimeout(longTimer);
     const sc = $('scroller');
     const scrollable = sc.scrollHeight > sc.clientHeight + 2;
-    g.type = Math.abs(dy) > Math.abs(dx) && scrollable ? 'scroll' : 'swipe';
+    // 글이 화면보다 길면 세로로 밀어 스크롤. 단, 화면 아래쪽에서 밀어 올리면 기능키 줄
+    const fromBottom = g.y0 > innerHeight * 0.8;
+    g.type = Math.abs(dy) > Math.abs(dx) && scrollable && !fromBottom ? 'scroll' : 'swipe';
   }
   if (g.type === 'scroll') {
     $('scroller').scrollTop = g.sy - dy;
@@ -364,6 +571,12 @@ function finish(e, cancelled) {
   g = null;
   if (cancelled) { if (type === 'draw') ink.cancel(); return; }
 
+  if (type === 'dict') {
+    // 손을 떼면 그 낱말을 바로 찾는다 (이미 떠 있으면 그대로)
+    if (picked && dictShownFor !== picked) { clearTimeout(dictTimer); openDict(picked); }
+    return;
+  }
+
   if (type === 'draw') {
     // 펜으로 살짝 톡 → 그림이 아니라 톡으로 처리
     if (pen && !state.drawMode && max < 6 && dt < 250) { ink.cancel(); tap(e.clientX, e.clientY); return; }
@@ -374,6 +587,9 @@ function finish(e, cancelled) {
   if (type === 'swipe' && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
     const rightNext = settings.swipe === 'right-next';
     if ((dx > 0) === rightNext) next(); else prev();
+  } else if (type === 'swipe' && Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(dx) * 1.2) {
+    // 살짝 밀어 올리기 → 기능키 줄 / 내려 밀기 → 숨기기
+    showFnBar(dy < 0);
   }
 }
 
@@ -656,6 +872,9 @@ function openMenu() {
   $('sSeg').value = settings.seg;
   $('sSwipe').value = settings.swipe;
   $('sPen').checked = settings.penDraws;
+  $('sDictKo').checked = settings.dict.koWikt;
+  $('sDictFree').checked = settings.dict.freeDict;
+  $('sDictEn').checked = settings.dict.enWikt;
   $('sContext').checked = settings.context;
   $('jumpNum').max = state.verses.length;
   $('jumpNum').value = state.idx + 1;
@@ -670,6 +889,9 @@ function bindMenu() {
   $('sAlign').onchange = e => { settings.align = e.target.value; saveSettings(); applySettings(); syncInkFrame(); };
   $('sSwipe').onchange = e => { settings.swipe = e.target.value; saveSettings(); };
   $('sPen').onchange = e => { settings.penDraws = e.target.checked; saveSettings(); };
+  for (const [id, k] of [['sDictKo', 'koWikt'], ['sDictFree', 'freeDict'], ['sDictEn', 'enWikt']]) {
+    $(id).onchange = e => { settings.dict[k] = e.target.checked; saveSettings(); };
+  }
   $('sContext').onchange = e => { settings.context = e.target.checked; saveSettings(); renderContext(); syncInkFrame(); };
   $('sSeg').onchange = e => {
     settings.seg = e.target.value; saveSettings();
@@ -718,6 +940,7 @@ function bindMenu() {
 function goHome() {
   show('home');
   setDrawMode(false);
+  showFnBar(false);
   document.title = '한절 리더';
   renderRecent();
 }
@@ -766,6 +989,14 @@ function init() {
   };
 
   $('undoBtn').onclick = undoStroke;
+  $('fnDict').onclick = () => setDictMode(!state.dictMode);
+  $('fnPen').onclick = () => setDrawMode(true);
+  $('fnOrig').onclick = () => openOriginal();
+  $('fnSmaller').onclick = () => setFontScale(settings.fontScale / 1.1);
+  $('fnBigger').onclick = () => setFontScale(settings.fontScale * 1.1);
+  $('fnMenu').onclick = openMenu;
+  $('fnClose').onclick = () => showFnBar(false);
+  $('dictClose').onclick = () => { closeDict(); clearWordHL(); };
   $('tbPrev').onclick = prev;
   $('tbNext').onclick = next;
   $('tbDone').onclick = () => setDrawMode(false);
@@ -794,7 +1025,13 @@ function init() {
       else if (e.key === 'Enter' || e.key === 'o') openOriginal();
       else if (e.key === '+' || e.key === '=') setFontScale(settings.fontScale * 1.1);
       else if (e.key === '-') setFontScale(settings.fontScale / 1.1);
-      else if (e.key === 'Escape') setDrawMode(false);
+      else if (e.key === 'Escape') {
+        if (!$('dictSheet').hidden) { closeDict(); clearWordHL(); }
+        else if (state.dictMode) setDictMode(false);
+        else if (state.drawMode) setDrawMode(false);
+        else showFnBar(false);
+      }
+      else if (e.key === 'd') { showFnBar(true); setDictMode(!state.dictMode); }
       else if ((e.ctrlKey || e.metaKey) && e.key === 'z') undoStroke();
     } else if (state.screen === 'original') {
       if (e.key === 'Escape' || e.key === 'Enter') closeOriginal();
@@ -824,4 +1061,4 @@ function init() {
 init();
 
 // 개발·테스트용
-window.hanjeol = { state, settings, openFile, showVerse };
+window.hanjeol = { state, settings, openFile, showVerse, showFnBar, setDictMode };

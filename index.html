@@ -40,6 +40,8 @@
           <tr><th>왼쪽으로 밀기</th><td>이전 구절</td></tr>
           <tr><th>두 손가락 벌리기·오므리기</th><td>글자 확대·축소</td></tr>
           <tr><th>길게 누르기</th><td>형광펜·색연필 도구가 나타남 → 그대로 움직이면 칠해짐</td></tr>
+          <tr><th>살짝 밀어 올리기</th><td>기능키 줄(사전 · 필기 · 원본 · 글자 크기 · 설정)이 나타남. 내려 밀면 사라짐</td></tr>
+          <tr><th>사전</th><td>기능키 줄의 📖 사전을 누르고 낱말 위에 손가락을 대면 뜻이 뜸 (영한 · 영영 · 국어 · 한영)</td></tr>
           <tr><th>펜(S펜·애플펜슬)</th><td>바로 그리기 (메뉴에서 끌 수 있음)</td></tr>
           <tr><th>키보드</th><td>→ / 스페이스: 다음 · ←: 이전 · Enter: 원본 · +/−: 확대·축소</td></tr>
         </table>
@@ -50,6 +52,7 @@
   <!-- 구절 읽기 화면 -->
   <section id="reader" class="screen" hidden>
     <div id="stage">
+      <div id="wordHL"></div>
       <canvas id="inkUnder" class="ink"></canvas>
       <div id="scroller"><div id="verseWrap"><div id="verse"></div></div></div>
       <canvas id="inkOver" class="ink"></canvas>
@@ -57,6 +60,30 @@
     <div id="progress"><div id="bar"></div></div>
     <div id="count"></div>
     <button id="menuBtn" class="ghost" aria-label="메뉴">⋯</button>
+
+    <!-- 기능키 줄: 화면을 살짝 밀어 올리면 나타남 -->
+    <div id="fnbar" hidden>
+      <button id="fnDict" class="fn"><span>📖</span>사전</button>
+      <button id="fnPen" class="fn"><span>🖍</span>필기</button>
+      <button id="fnOrig" class="fn"><span>📄</span>원본</button>
+      <button id="fnSmaller" class="fn"><span>가−</span>작게</button>
+      <button id="fnBigger" class="fn"><span>가+</span>크게</button>
+      <button id="fnMenu" class="fn"><span>⚙</span>설정</button>
+      <button id="fnClose" class="fn"><span>⌄</span>닫기</button>
+    </div>
+
+    <!-- 사전 결과 -->
+    <div id="dictSheet" hidden>
+      <div class="dict-head">
+        <strong id="dictWord"></strong>
+        <span id="dictPhon"></span>
+        <button id="dictSpeak" title="발음 듣기" aria-label="발음 듣기">🔊</button>
+        <span class="grow"></span>
+        <button id="dictClose" aria-label="닫기">✕</button>
+      </div>
+      <div id="dictBody"></div>
+      <div id="dictLinks"></div>
+    </div>
 
     <div id="toolbar" hidden>
       <div id="tools"></div>
@@ -127,6 +154,12 @@
           <option value="left-next">왼쪽으로 밀면 다음</option>
         </select>
       </label>
+      <fieldset class="dictsrc">
+        <legend>사전 (인터넷 연결 필요)</legend>
+        <label class="check"><input type="checkbox" id="sDictKo"> 위키낱말사전 — 영한 · 국어</label>
+        <label class="check"><input type="checkbox" id="sDictFree"> Free Dictionary — 영영</label>
+        <label class="check"><input type="checkbox" id="sDictEn"> 영어 위키낱말사전 — 한영 · 다른 언어</label>
+      </fieldset>
       <label class="check"><input type="checkbox" id="sPen"> 펜은 길게 누르지 않아도 바로 그리기</label>
       <label class="check"><input type="checkbox" id="sContext"> 앞뒤 구절을 흐리게 함께 보기</label>
       <div class="row">
@@ -138,7 +171,7 @@
         <button type="button" id="mImport">필기 가져오기</button>
         <button type="button" id="mClearInk" class="danger">이 문서 필기 모두 지우기</button>
       </div>
-      <p class="ver">한절 리더 v0.1</p>
+      <p class="ver">한절 리더 v0.2</p>
     </form>
   </dialog>
 
