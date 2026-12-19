@@ -35,8 +35,9 @@
       <details class="help" open>
         <summary>사용법</summary>
         <table>
-          <tr><th>톡</th><td>원본 문서 보기 (원본에서 문장을 톡 → 그 구절부터 읽기)</td></tr>
-          <tr><th>톡톡</th><td>기능키 줄(읽어주기 · 사전 · 필기 · 원본 · 글자 크기 · 설정 · 나가기) 보이기·숨기기</td></tr>
+          <tr><th>톡</th><td>다음 구절</td></tr>
+          <tr><th>톡톡</th><td>원본 문서 보기 (원본에서 문장을 톡 → 그 구절부터 읽기)</td></tr>
+          <tr><th>오른쪽 위 ⋯</th><td>기능키 줄(읽어주기 · 사전 · 책갈피 · 포스트잇 · 표시 · 필기 · 원본 · 설정 · 나가기 …) 보이기·숨기기</td></tr>
           <tr><th>오른쪽·아래로 밀기</th><td>다음 구절</td></tr>
           <tr><th>왼쪽·위로 밀기</th><td>이전 구절 <small>(글이 길면 위아래로 밀어 스크롤하고, 끝에서 한 번 더 밀면 넘어감)</small></td></tr>
           <tr><th>두 손가락 벌리기·오므리기</th><td>글자 확대·축소</td></tr>
@@ -124,6 +125,7 @@
       <div id="tools"></div>
       <span class="sep"></span>
       <button id="undoBtn" title="되돌리기">↶</button>
+      <button id="tbFile" title="필기 파일 (내보내기 · 불러오기)" aria-label="필기 파일">💾</button>
       <button id="tbPrev" title="이전 구절">‹</button>
       <button id="tbNext" title="다음 구절">›</button>
       <button id="tbDone" class="done" title="필기 끝내기">✋ 넘기기</button>
@@ -172,6 +174,26 @@
         <button type="button" id="decoDone" class="primary">다 됐어요</button>
         <button type="button" id="decoClear" class="danger">표시 모두 지우기</button>
       </div>
+    </form>
+  </dialog>
+
+  <!-- 필기 파일: 내보내기 · 불러오기 -->
+  <dialog id="inkDialog" class="sheet">
+    <form method="dialog">
+      <div class="menu-head"><strong>🖍 필기 파일</strong><button value="close" aria-label="닫기">✕</button></div>
+      <p id="inkSummary" class="quote"></p>
+      <div class="row marks-export">
+        <span>💾 저장</span>
+        <button type="button" id="inkExportDoc">이 문서 필기</button>
+        <button type="button" id="inkExportAll">모든 문서 필기 한꺼번에</button>
+      </div>
+      <div class="row marks-export">
+        <span>📂 불러오기</span>
+        <button type="button" id="inkImport">필기 파일 고르기…</button>
+      </div>
+      <p class="hint">형광펜·색연필로 그린 필기를 파일(.json)로 저장해 두었다가, 다른 기기나 브라우저에서 같은 문서를 열고 불러올 수 있습니다.
+        구절 글로 자리를 찾아 붙이므로 구절 단위를 바꿨어도 됩니다. 이미 있는 필기와 합쳐집니다.</p>
+      <div class="row"><button type="button" id="mClearInk" class="danger">이 문서 필기 모두 지우기</button></div>
     </form>
   </dialog>
 
@@ -367,11 +389,9 @@
         <button type="button" id="jumpBtn">이동</button>
       </div>
       <div class="row">
-        <button type="button" id="mExport">필기 내보내기</button>
-        <button type="button" id="mImport">필기 가져오기</button>
-        <button type="button" id="mClearInk" class="danger">이 문서 필기 모두 지우기</button>
+        <button type="button" id="mInkFile">🖍 필기 파일 (내보내기 · 불러오기)</button>
       </div>
-      <p class="ver">한절 리더 v0.11.3</p>
+      <p class="ver">한절 리더 v0.11.4</p>
     </form>
   </dialog>
 

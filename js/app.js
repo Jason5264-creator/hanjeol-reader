@@ -94,7 +94,7 @@ function syncBackGuard() {
 }
 
 function backStep() {
-  for (const d of ['menu', 'noteDialog', 'marksDialog', 'decoDialog']) if ($(d).open) { $(d).close(); return; }
+  for (const d of ['menu', 'noteDialog', 'marksDialog', 'decoDialog', 'inkDialog']) if ($(d).open) { $(d).close(); return; }
   if (!$('dictSheet').hidden || state.dictMode) { setDictMode(false); closeDict(); clearWordHL(); return; }
   if (state.drawMode) { setDrawMode(false); return; }
   if (state.screen === 'original') { closeOriginal(); return; }
@@ -2572,33 +2572,131 @@ function bindMenu() {
   $('mOpen').onclick = () => { $('menu').close(); $('fileInput').click(); };
   $('mHome').onclick = () => { $('menu').close(); goHome(); };
   $('mOriginal').onclick = () => { $('menu').close(); openOriginal(); };
+  $('mInkFile').onclick = () => { $('menu').close(); openInkFile(); };
+}
+
+/* ================= 필기 파일: 내보내기 · 불러오기 ================= */
+// 파일 형식: { app: 'hanjeol-reader', type: 'ink', version: 2,
+//   docs: [{ id, name, ink: { "p:s": [획...] }, texts: { "p:s": 구절 글 } }] }
+// version 1 (예전 '필기 내보내기'): { app, version: 1, name, id, ink }
+
+function openInkFile() {
+  const n = Object.values(state.ink || {}).filter(a => a?.length).length;
+  const others = allInkDocIds().filter(id => id !== state.id).length;
+  $('inkSummary').textContent = `이 문서: 필기한 구절 ${n}개` + (others ? ` · 다른 문서 ${others}개에도 필기가 있습니다` : '');
+  $('inkDialog').showModal();
+}
+
+function allInkDocIds() {
+  const ids = [];
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (!k?.startsWith('hanjeol:ink:')) continue;
+    const id = k.slice('hanjeol:ink:'.length);
+    const ink = store.load('ink:' + id, {});
+    if (Object.values(ink).some(a => a?.length)) ids.push(id);
+  }
+  return ids;
+}
+
+function inkDocEntry() {
+  const texts = {};
+  for (const [k, strokes] of Object.entries(state.ink)) {
+    if (!strokes?.length) continue;
+    const i = verseIndexOf(k);
+    if (i >= 0) texts[k] = state.verses[i].text;
+  }
+  return { id: state.id, name: state.name, ink: state.ink, texts };
+}
+
+function inkFileName(base) {
+  return `${base.replace(/[\\/:*?"<>|]/g, '_')} 필기.json`;
+}
+
+function exportInkDoc() {
+  const n = Object.values(state.ink).filter(a => a?.length).length;
+  if (!n) { toast('이 문서에는 아직 필기가 없습니다'); return; }
+  const data = { app: 'hanjeol-reader', type: 'ink', version: 2, time: new Date().toISOString(), docs: [inkDocEntry()] };
+  saveFile(inkFileName(docTitle() || '문서'), JSON.stringify(data), 'application/json');
+  toast(`필기한 구절 ${n}개를 파일로 저장했습니다`);
+}
+
+async function exportInkAll() {
+  const recent = await store.listRecent().catch(() => []);
+  const names = Object.fromEntries(recent.map(r => [r.id, r.name]));
+  const docs = allInkDocIds().map(id => (id === state.id ? inkDocEntry() : { id, name: names[id] || '', ink: store.load('ink:' + id, {}) }));
+  if (!docs.length) { toast('저장할 필기가 없습니다'); return; }
+  const data = { app: 'hanjeol-reader', type: 'ink', version: 2, time: new Date().toISOString(), docs };
+  saveFile(inkFileName(`모든 문서 ${new Date().toISOString().slice(0, 10)}`), JSON.stringify(data), 'application/json');
+  toast(`문서 ${docs.length}개의 필기를 파일로 저장했습니다`);
+}
+
+// 같은 획이 두 번 들어가지 않게 합친다
+function mergeStrokes(a = [], b = []) {
+  const seen = new Set(a.map(s => JSON.stringify(s)));
+  return [...a, ...b.filter(s => !seen.has(JSON.stringify(s)))];
+}
+
+// 파일의 한 문서 필기를 지금 문서의 구절 자리로 옮긴다 (구절 글이 같으면 그 자리, 아니면 열쇠 그대로)
+function placeInkInCurrent(doc) {
+  const byText = new Map();
+  state.verses.forEach((v, i) => { const t = normText(v.text); if (!byText.has(t)) byText.set(t, i); });
+  let placed = 0, missed = 0;
+  for (const [k, strokes] of Object.entries(doc.ink || {})) {
+    if (!strokes?.length) continue;
+    let key = null;
+    const text = doc.texts?.[k];
+    const j = verseIndexOf(k);
+    if (text) {
+      if (j >= 0 && normText(state.verses[j].text) === normText(text)) key = verseKey(state.verses[j]);
+      else if (byText.has(normText(text))) key = verseKey(state.verses[byText.get(normText(text))]);
+    } else if (j >= 0 && verseKey(state.verses[j]) === k) key = k;
+    if (!key) { missed++; continue; }
+    state.ink[key] = mergeStrokes(state.ink[key], strokes);
+    placed++;
+  }
+  return { placed, missed };
+}
+
+async function importInkFile(file) {
+  let data;
+  try { data = JSON.parse(await file.text()); } catch { toast('한절 리더 필기 파일이 아닙니다'); return; }
+  if (data?.app !== 'hanjeol-reader' || (data.type && data.type !== 'ink')) { toast('한절 리더 필기 파일이 아닙니다'); return; }
+  const docs = Array.isArray(data.docs) ? data.docs : (data.ink && typeof data.ink === 'object' ? [{ id: data.id, name: data.name, ink: data.ink }] : []);
+  if (!docs.length) { toast('필기가 들어 있지 않은 파일입니다'); return; }
+  // 지금 문서에 붙일 것: 같은 문서(id)가 있으면 그것, 파일에 문서가 하나뿐이면 그것
+  const mine = docs.find(d => d.id === state.id) || (docs.length === 1 ? docs[0] : null);
+  let msg = [];
+  if (mine && state.doc) {
+    const r = placeInkInCurrent(mine);
+    store.save('ink:' + state.id, state.ink);
+    msg.push(`이 문서에 필기한 구절 ${r.placed}개를 붙였습니다` + (r.missed ? ` (${r.missed}개는 맞는 구절을 찾지 못함)` : ''));
+  }
+  // 나머지 문서는 그 문서를 열면 보이도록 저장만
+  let others = 0;
+  for (const d of docs) {
+    if (d === mine || !d.id || !d.ink) continue;
+    const cur = store.load('ink:' + d.id, {});
+    for (const [k, strokes] of Object.entries(d.ink)) if (strokes?.length) cur[k] = mergeStrokes(cur[k], strokes);
+    store.save('ink:' + d.id, cur);
+    others++;
+  }
+  if (others) msg.push(`다른 문서 ${others}개의 필기도 받아 두었습니다 (그 문서를 열면 보입니다)`);
+  showVerse(state.idx);
+  openInkFile();
+  toast(msg.join(' · ') || '붙일 필기가 없습니다', 4000);
+}
+
+function bindInkFile() {
+  $('tbFile').onclick = openInkFile;
+  $('inkExportDoc').onclick = exportInkDoc;
+  $('inkExportAll').onclick = exportInkAll;
+  $('inkImport').onclick = () => $('inkInput').click();
+  $('inkInput').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importInkFile(f); };
   $('mClearInk').onclick = () => {
     if (!confirm('이 문서의 필기를 모두 지울까요?')) return;
     state.ink = {}; store.remove('ink:' + state.id); ink.strokes = []; ink.redraw();
-    $('menu').close(); toast('필기를 지웠습니다');
-  };
-  $('mExport').onclick = () => {
-    const data = { app: 'hanjeol-reader', version: 1, name: state.name, id: state.id, ink: state.ink };
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' }));
-    a.download = `${state.name.replace(/\.[^.]+$/, '')}.필기.json`;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-  };
-  $('mImport').onclick = () => $('inkInput').click();
-  $('inkInput').onchange = async e => {
-    const f = e.target.files[0];
-    e.target.value = '';
-    if (!f) return;
-    try {
-      const data = JSON.parse(await f.text());
-      if (data.app !== 'hanjeol-reader' || typeof data.ink !== 'object') throw new Error();
-      state.ink = { ...state.ink, ...data.ink };
-      store.save('ink:' + state.id, state.ink);
-      showVerse(state.idx);
-      $('menu').close();
-      toast('필기를 가져왔습니다');
-    } catch { toast('한절 리더 필기 파일이 아닙니다'); }
+    $('inkDialog').close(); toast('필기를 지웠습니다');
   };
 }
 
@@ -2657,6 +2755,7 @@ function init() {
   buildToolbar();
   bindMenu();
   bindMarks();
+  bindInkFile();
 
   $('openBtn').onclick = () => $('fileInput').click();
   $('sampleBtn').onclick = openSample;

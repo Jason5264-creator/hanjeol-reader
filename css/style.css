@@ -168,6 +168,7 @@ dialog.sheet .quote { color: var(--dim); font-size: .9rem; margin: 0 0 10px; max
 #noteColors button { width: 34px; height: 34px; }
 .marks-filter button { padding: .4em .8em; font-size: .9rem; }
 .marks-export { margin: 4px 0 8px; }
+dialog.sheet .hint { color: var(--dim); font-size: .82rem; line-height: 1.5; margin: 10px 0; }
 .marks-export span { color: var(--dim); font-size: .85rem; margin-right: 2px; }
 .marks-export button { padding: .35em .7em; font-size: .85rem; }
 .marks-filter button.sel { border-color: var(--accent); color: var(--accent); }
