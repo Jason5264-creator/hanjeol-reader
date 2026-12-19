@@ -173,7 +173,10 @@
       </span>
       <button id="origExit" class="exit" title="이 문서 닫고 처음 화면으로">⏏ 나가기</button>
     </header>
-    <div id="origScroll"><div id="origContent"></div></div>
+    <div id="origWrap">
+      <div id="origScroll"><div id="origContent"></div></div>
+      <canvas id="origInk" aria-hidden="true"></canvas>
+    </div>
   </section>
 
   <!-- 포스트잇 쓰기 -->
@@ -444,7 +447,7 @@
       <div class="row">
         <button type="button" id="mInkFile">🖍 필기 파일 (내보내기 · 불러오기)</button>
       </div>
-      <p class="ver">한절 리더 v0.13.1</p>
+      <p class="ver">한절 리더 v0.14.0</p>
     </form>
   </dialog>
 

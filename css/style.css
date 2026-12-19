@@ -143,8 +143,11 @@ canvas.ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-ev
 #origExit { padding: 6px 10px; }
 .exit { color: #ff9a8a !important; }
 #fnbar .fn.exit span { color: #ff9a8a; }
-#origScroll { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
-#origContent { padding: 20px 5vw 40vh; margin: 0 auto; }
+#origWrap { flex: 1; position: relative; min-height: 0; }
+#origInk { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; }
+#origScroll.drawing { touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
+#origScroll { position: absolute; inset: 0; overflow: auto; -webkit-overflow-scrolling: touch; touch-action: pan-x pan-y; }
+#origContent { padding: 20px 5vw 40vh; margin: 0 auto; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
 #origContent.text { max-width: 46em; font-size: calc(18px * var(--oz, 1)); line-height: 1.8; word-break: keep-all; }
 body[data-font="serif"] #origContent.text { font-family: var(--serif); }
 #origContent.text p { margin: 0 0 1em; }

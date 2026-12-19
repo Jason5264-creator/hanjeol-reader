@@ -58,6 +58,9 @@ const state = {
 const ink = new InkLayer($('inkUnder'), $('inkOver'));
 const flowInk = new FlowInk($('flowUnder'), $('flowOver'), () => visibleFlowParas());
 flowInk.onErase = () => persistFlowInk();
+// 원본 보기 필기: PDF 는 쪽마다(g쪽번호), 글 문서는 문단마다(p문단번호). 형광펜도 쪽 그림 위에 그려야 보이므로 한 캔버스
+const origInk = new FlowInk($('origInk'), $('origInk'), () => visibleOrigAnchors());
+origInk.onErase = () => persistOrigInk();
 ink.onErase = () => persistInk();
 
 /* ================= 공통 ================= */
@@ -199,6 +202,7 @@ function startDoc(doc, id, name) {
   state.name = name;
   state.ink = store.load('ink:' + id, {});
   state.flowInk = store.load('flowInk:' + id, {});
+  state.origInk = store.load('origInk:' + id, {});
   state.marks = store.load('marks:' + id, {});
   state.notes = store.load('notes:' + id, {});
   state.decos = store.load('decos:' + id, {});
@@ -834,6 +838,7 @@ function syncInkOpts() {
   const t = currentTool(), o = inkOpts();
   ink.opts = o;
   flowInk.opts = o;
+  origInk.opts = o;
   const kind = t.tool;
   const [wKey, wRange, aKey, aRange] = INK_KINDS[kind] || INK_KINDS.pen;
   $('tbOpts').dataset.kind = kind;
@@ -873,6 +878,11 @@ function bindInkOpts() {
 function setDrawMode(on) {
   state.drawMode = on;
   $('flow').classList.toggle('drawing', on && !!state.flow);
+  const inOrig = on && state.screen === 'original';
+  $('origScroll').classList.toggle('drawing', inOrig);
+  // 도구 모음은 지금 화면으로 옮겨 단다
+  const host = inOrig ? $('original') : $('reader');
+  if ($('toolbar').parentElement !== host) host.appendChild($('toolbar'));
   $('toolbar').hidden = !on;
   if (on) { setDictMode(false); closeDict(); syncInkOpts(); }
   $('fnbar').hidden = on || !state.fnbar;
@@ -1298,6 +1308,11 @@ function persistInk() {
 }
 
 function undoStroke() {
+  if (state.screen === 'original') {
+    if (!origInk.undo()) toast('되돌릴 필기가 없습니다');
+    else persistOrigInk();
+    return;
+  }
   if (state.flow) {
     if (!flowInk.undo()) toast('되돌릴 필기가 없습니다');
     else persistFlowInk();
@@ -1532,9 +1547,15 @@ async function openOriginal() {
   }
   refreshOriginalMarks();
   scrollOriginalToCurrent();
+  origInk.data = state.origInk;
+  origInk.fhist = [];
+  origInk.setFrame(null, origEm());
+  origInk.resize();
+  origInk.redraw();
 }
 
 function closeOriginal() {
+  if (state.drawMode) setDrawMode(false);
   show('reader');
   ink.resize();
   syncInkFrame();
@@ -1557,6 +1578,7 @@ function buildTextOriginal() {
     }
     lastPage = para.page ?? lastPage;
     const el = document.createElement('p');
+    el.dataset.p = p;
     if (isSkippedPara(para, segOpts())) el.className = 'skipped';
     let pos = 0;
     while (vi < state.verses.length && state.verses[vi].p === p) {
@@ -1635,6 +1657,7 @@ async function renderPdfPageLazy(pn) {
   const r = await renderPdfPage(state.doc, pn, pg.canvas, w);
   pg.vp = r.viewport; pg.Util = r.Util;
   drawPdfMarks(pg);
+  if (state.screen === 'original') origInk.redraw();
 }
 
 function drawPdfMarks(pg) {
@@ -1785,9 +1808,12 @@ function setOrigZoom(z) {
   } else {
     $('origContent').style.setProperty('--oz', settings.origZoom);
   }
+  origInk.em = origEm();
+  origInk.redraw();
 }
 
 $('origContent').addEventListener('click', e => {
+  if (origDraw.suppress || state.drawMode) return;
   const badge = e.target.closest('[data-goto]');
   if (badge) { state.idx = +badge.dataset.goto; goReaderFromOriginal(); return; }
   if (state.doc.kind === 'pdf') {
@@ -1803,7 +1829,88 @@ $('origContent').addEventListener('click', e => {
   const sp = e.target.closest('.s');
   if (sp) { state.idx = +sp.dataset.i; goReaderFromOriginal(); }
 });
-$('origContent').addEventListener('dblclick', () => closeOriginal());
+$('origContent').addEventListener('dblclick', () => { if (!state.drawMode && !origDraw.suppress) closeOriginal(); });
+
+/* ----- 원본 보기 필기 ----- */
+// 글자 크기 기준: PDF 는 쪽 너비에 비례, 글 문서는 글자 크기
+function origEm() {
+  if (state.doc?.kind === 'pdf') return Math.max(12, pdfCssWidth() / 40);
+  return 18 * settings.origZoom;
+}
+
+function visibleOrigAnchors() {
+  if (state.screen !== 'original' || !state.doc) return [];
+  const sr = $('origScroll').getBoundingClientRect();
+  const els = state.doc.kind === 'pdf' ? $('origContent').getElementsByClassName('page') : $('origContent').getElementsByTagName('p');
+  if (!els.length) return [];
+  let lo = 0, hi = els.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (els[mid].getBoundingClientRect().bottom > sr.top) hi = mid; else lo = mid + 1;
+  }
+  const out = [];
+  for (let i = Math.max(0, lo - 1); i < els.length; i++) {
+    const r = els[i].getBoundingClientRect();
+    if (r.top > sr.bottom) break;
+    out.push({ p: els[i].dataset.pn ? 'g' + els[i].dataset.pn : 'p' + els[i].dataset.p, rect: r });
+  }
+  return out;
+}
+
+function persistOrigInk() {
+  state.origInk = origInk.data;
+  if (Object.keys(state.origInk).length) store.save('origInk:' + state.id, state.origInk);
+  else store.remove('origInk:' + state.id);
+}
+
+// 필기 모드이거나 펜이면 바로, 손가락은 길게 누르면(길게 누르기 = 필기일 때) 그리기
+const origDraw = bindAnchoredDraw($('origScroll'), origInk, persistOrigInk, origEm);
+let origRaf = 0;
+$('origScroll').addEventListener('scroll', () => {
+  if (!origRaf) origRaf = requestAnimationFrame(() => { origRaf = 0; origInk.redraw(); });
+}, { passive: true });
+
+function bindAnchoredDraw(el, layer, persist, em) {
+  const st = { suppress: false };
+  let d = null, longT = 0;
+  const start = (x, y, pr) => { layer.em = em(); layer.begin(currentTool(), x, y, pr); d.drawing = true; };
+  el.addEventListener('pointerdown', e => {
+    if (d) { if (d.drawing) { layer.cancel(); } clearTimeout(longT); d = null; return; }   // 두 손가락 → 그리기 멈춤
+    const pen = e.pointerType === 'pen';
+    d = { id: e.pointerId, x0: e.clientX, y0: e.clientY, drawing: false, pen };
+    if (state.drawMode || (pen && settings.penDraws)) { start(e.clientX, e.clientY, pen ? e.pressure : 0.5); return; }
+    if (settings.gestures.long === 'draw') {
+      clearTimeout(longT);
+      longT = setTimeout(() => {
+        if (!d || d.id !== e.pointerId || d.moved) return;
+        setDrawMode(true);
+        navigator.vibrate?.(15);
+        start(d.x0, d.y0, 0.5);
+      }, LONG_MS);
+    }
+  });
+  el.addEventListener('pointermove', e => {
+    if (!d || d.id !== e.pointerId) return;
+    if (d.drawing) {
+      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+      for (const ce of (evs.length ? evs : [e])) layer.move(ce.clientX, ce.clientY, d.pen ? ce.pressure : 0.5);
+    } else if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > MOVE_TOL) { d.moved = true; clearTimeout(longT); }
+  });
+  const up = e => {
+    if (!d || d.id !== e.pointerId) return;
+    clearTimeout(longT);
+    if (d.drawing) {
+      if (layer.end()) persist();
+      st.suppress = true;
+      setTimeout(() => { st.suppress = false; }, 400);
+    }
+    d = null;
+  };
+  el.addEventListener('pointerup', up);
+  el.addEventListener('pointercancel', e => { if (d?.drawing) layer.cancel(); up(e); });
+  el.addEventListener('touchmove', e => { if ((d?.drawing || state.drawMode) && e.touches.length === 1) e.preventDefault(); }, { passive: false });
+  return st;
+}
 
 function goReaderFromOriginal() {
   closeOriginal();
@@ -2653,7 +2760,7 @@ function openInkFile() {
   const n = Object.values(state.ink || {}).filter(a => a?.length).length;
   const others = allInkDocIds().filter(id => id !== state.id).length;
   const fn = flowInkCount();
-  $('inkSummary').textContent = `이 문서: 필기한 구절 ${n}개` + (fn ? ` · 화면가득 보기 필기 문단 ${fn}개` : '') + (others ? ` · 다른 문서 ${others}개에도 필기가 있습니다` : '');
+  $('inkSummary').textContent = `이 문서: 필기한 구절 ${n}개` + (fn ? ` · 화면가득 보기 필기 문단 ${fn}개` : '') + (flowInkCount(state.origInk) ? ` · 원본 보기 필기 ${flowInkCount(state.origInk)}곳` : '') + (others ? ` · 다른 문서 ${others}개에도 필기가 있습니다` : '');
   $('inkDialog').showModal();
 }
 
@@ -2661,7 +2768,7 @@ function allInkDocIds() {
   const ids = [];
   for (let i = 0; i < localStorage.length; i++) {
     const k = localStorage.key(i);
-    const m = k?.match(/^hanjeol:(ink|flowInk):(.+)$/);
+    const m = k?.match(/^hanjeol:(ink|flowInk|origInk):(.+)$/);
     if (!m) continue;
     const ink = store.load(m[1] + ':' + m[2], {});
     if (Object.values(ink).some(a => a?.length)) ids.push(m[2]);
@@ -2677,7 +2784,8 @@ function inkDocEntry() {
     if (i >= 0) texts[k] = state.verses[i].text;
   }
   const flow = Object.keys(state.flowInk || {}).length ? state.flowInk : undefined;
-  return { id: state.id, name: state.name, ink: state.ink, texts, flow };
+  const orig = Object.keys(state.origInk || {}).length ? state.origInk : undefined;
+  return { id: state.id, name: state.name, ink: state.ink, texts, flow, orig };
 }
 
 function inkFileName(base) {
@@ -2687,7 +2795,7 @@ function inkFileName(base) {
 function flowInkCount(fi = state.flowInk) { return Object.values(fi || {}).filter(a => a?.length).length; }
 
 function exportInkDoc() {
-  const n = Object.values(state.ink).filter(a => a?.length).length + flowInkCount();
+  const n = Object.values(state.ink).filter(a => a?.length).length + flowInkCount() + flowInkCount(state.origInk);
   if (!n) { toast('이 문서에는 아직 필기가 없습니다'); return; }
   const data = { app: 'hanjeol-reader', type: 'ink', version: 2, time: new Date().toISOString(), docs: [inkDocEntry()] };
   saveFile(inkFileName(docTitle() || '문서'), JSON.stringify(data), 'application/json');
@@ -2697,7 +2805,7 @@ function exportInkDoc() {
 async function exportInkAll() {
   const recent = await store.listRecent().catch(() => []);
   const names = Object.fromEntries(recent.map(r => [r.id, r.name]));
-  const docs = allInkDocIds().map(id => (id === state.id ? inkDocEntry() : { id, name: names[id] || '', ink: store.load('ink:' + id, {}), flow: store.load('flowInk:' + id, undefined) }));
+  const docs = allInkDocIds().map(id => (id === state.id ? inkDocEntry() : { id, name: names[id] || '', ink: store.load('ink:' + id, {}), flow: store.load('flowInk:' + id, undefined), orig: store.load('origInk:' + id, undefined) }));
   if (!docs.length) { toast('저장할 필기가 없습니다'); return; }
   const data = { app: 'hanjeol-reader', type: 'ink', version: 2, time: new Date().toISOString(), docs };
   saveFile(inkFileName(`모든 문서 ${new Date().toISOString().slice(0, 10)}`), JSON.stringify(data), 'application/json');
@@ -2751,13 +2859,19 @@ async function importInkFile(file) {
       if (state.flow) flowInk.redraw();
       r.placed += flowInkCount(mine.flow);
     }
+    if (mine.orig && (mine.id === state.id || !mine.id)) {
+      for (const [p, strokes] of Object.entries(mine.orig)) if (strokes?.length) state.origInk[p] = mergeStrokes(state.origInk[p], strokes);
+      origInk.data = state.origInk;
+      persistOrigInk();
+      r.placed += flowInkCount(mine.orig);
+    }
     msg.push(`이 문서에 필기한 구절 ${r.placed}개를 붙였습니다` + (r.missed ? ` (${r.missed}개는 맞는 구절을 찾지 못함)` : ''));
   }
   // 나머지 문서는 그 문서를 열면 보이도록 저장만
   let others = 0;
   for (const d of docs) {
-    if (d === mine || !d.id || (!d.ink && !d.flow)) continue;
-    for (const [kind, src] of [['ink', d.ink], ['flowInk', d.flow]]) {
+    if (d === mine || !d.id || (!d.ink && !d.flow && !d.orig)) continue;
+    for (const [kind, src] of [['ink', d.ink], ['flowInk', d.flow], ['origInk', d.orig]]) {
       if (!src) continue;
       const cur = store.load(kind + ':' + d.id, {});
       for (const [k, strokes] of Object.entries(src)) if (strokes?.length) cur[k] = mergeStrokes(cur[k], strokes);
@@ -2781,6 +2895,7 @@ function bindInkFile() {
     if (!confirm('이 문서의 필기를 모두 지울까요?')) return;
     state.ink = {}; store.remove('ink:' + state.id); ink.strokes = []; ink.redraw();
     state.flowInk = {}; flowInk.data = state.flowInk; store.remove('flowInk:' + state.id); if (state.flow) flowInk.redraw();
+    state.origInk = {}; origInk.data = state.origInk; store.remove('origInk:' + state.id); if (state.screen === 'original') origInk.redraw();
     $('inkDialog').close(); toast('필기를 지웠습니다');
   };
 }
@@ -3288,8 +3403,9 @@ function init() {
   $('rvNo').onclick = () => gradeCard(false);
   $('rvClose').onclick = () => { $('review').hidden = true; renderWordbook(); };
   // 화면가득 보기에서는 ‹ › 가 한 화면씩 위아래로
-  $('tbPrev').onclick = () => (state.flow ? $('flow').scrollBy({ top: -$('flow').clientHeight * 0.8, behavior: 'smooth' }) : prev());
-  $('tbNext').onclick = () => (state.flow ? $('flow').scrollBy({ top: $('flow').clientHeight * 0.8, behavior: 'smooth' }) : next());
+  const pageScroll = (el, dir) => el.scrollBy({ top: dir * el.clientHeight * 0.8, behavior: 'smooth' });
+  $('tbPrev').onclick = () => (state.screen === 'original' ? pageScroll($('origScroll'), -1) : state.flow ? $('flow').scrollBy({ top: -$('flow').clientHeight * 0.8, behavior: 'smooth' }) : prev());
+  $('tbNext').onclick = () => (state.screen === 'original' ? pageScroll($('origScroll'), 1) : state.flow ? $('flow').scrollBy({ top: $('flow').clientHeight * 0.8, behavior: 'smooth' }) : next());
   $('tbDone').onclick = () => setDrawMode(false);
 
   $('origBack').onclick = closeOriginal;
@@ -3354,6 +3470,7 @@ function init() {
   addEventListener('resize', () => {
     if (state.screen === 'reader') { applyFont(); ink.resize(); syncInkFrame(); }
     if (state.flow) { flowInk.resize(); flowInk.redraw(); }
+    if (state.screen === 'original') { origInk.resize(); origInk.redraw(); }
     if (state.screen === 'original' && state.doc?.kind === 'pdf') setOrigZoom(settings.origZoom);
   });
 
