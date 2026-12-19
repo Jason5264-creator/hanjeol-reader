@@ -22,7 +22,8 @@ const SAMPLE_TEXT = `한절 리더에 오신 것을 환영합니다.
 필기한 내용은 이 기기에 저장되므로, 같은 문서를 다시 열면 그대로 남아 있습니다. 이제 메뉴에서 다른 문서 열기를 눌러 PDF나 한글 문서를 열어 보세요.`;
 
 const DEFAULTS = {
-  fontScale: 1, theme: 'black', bgColor: '#101820', fgColor: '#ece8df', bgLight: 0, font: 'sans', align: 'center', seg: 'sentence',
+  fontScale: 1, theme: 'black', bgColor: '#101820', fgColor: '#ece8df', bgLight: 0,
+  photo: false, photoOpacity: 25, photoBlur: 0, photoFit: 'cover', photoSize: 45, font: 'sans', align: 'center', seg: 'sentence',
   swipe: 'right-next', penDraws: true, context: false, tool: 'hl-yellow', origZoom: 1, dimPdf: true,
   dict: { koWikt: true, freeDict: true, enWikt: true },
   ttsRate: 1, voice: { ko: '', en: '' }, ttsWordHL: true, micAuto: true, micLang: 'auto', micRecord: false, skipPageNums: true, skipNoteMarks: true, skipNotes: true,
@@ -107,6 +108,7 @@ function applySettings() {
   document.body.dataset.font = settings.font;
   document.body.dataset.align = settings.align;
   document.body.classList.toggle('dim-pdf', settings.dimPdf);
+  applyPhoto();
   const bg = getComputedStyle(document.body).getPropertyValue('--bg').trim();
   document.querySelector('meta[name=theme-color]').content = bg || '#000';
 }
@@ -1602,6 +1604,7 @@ function openMenu() {
   $('sFont').value = settings.fontScale;
   $('sTheme').value = settings.theme;
   syncColorInputs();
+  syncPhotoInputs();
   $('sFontFamily').value = settings.font;
   $('sAlign').value = settings.align;
   $('sSeg').value = settings.seg;
@@ -1627,6 +1630,80 @@ function openMenu() {
   $('jumpNum').max = state.verses.length;
   $('jumpNum').value = state.idx + 1;
   $('menu').showModal();
+}
+
+/* ================= 배경 사진 ================= */
+
+let photoURL = null;
+
+// 고른 사진은 화면에 맞게 줄여서 기기 안(IndexedDB)에만 저장한다
+async function choosePhoto(file) {
+  if (!file || !file.type.startsWith('image/')) { toast('사진 파일이 아닙니다'); return; }
+  try {
+    const bmp = await createImageBitmap(file);
+    const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
+    const c = document.createElement('canvas');
+    c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close?.();
+    // 로고처럼 투명한 부분이 있을 수 있는 PNG·WebP·GIF 는 PNG 로, 나머지는 JPEG 로
+    const keepAlpha = /png|webp|gif|svg/.test(file.type);
+    const blob = await new Promise(r => c.toBlob(r, keepAlpha ? 'image/png' : 'image/jpeg', 0.88));
+    await store.saveAsset('bgPhoto', blob);
+    setPhotoBlob(blob);
+    settings.photo = true; saveSettings(); applyPhoto(); syncPhotoInputs();
+    toast('배경 사진을 넣었습니다');
+  } catch (err) {
+    console.error(err);
+    toast('이 사진을 열 수 없습니다');
+  }
+}
+
+function setPhotoBlob(blob) {
+  if (photoURL) URL.revokeObjectURL(photoURL);
+  photoURL = blob ? URL.createObjectURL(blob) : null;
+}
+
+async function loadPhoto() {
+  if (!settings.photo) return;
+  try { setPhotoBlob(await store.getAsset('bgPhoto')); } catch { setPhotoBlob(null); }
+  if (!photoURL) { settings.photo = false; saveSettings(); }
+  applyPhoto();
+}
+
+async function removePhoto() {
+  settings.photo = false; saveSettings();
+  setPhotoBlob(null);
+  applyPhoto(); syncPhotoInputs();
+  try { await store.removeAsset('bgPhoto'); } catch {}
+}
+
+function applyPhoto() {
+  const el = $('bgPhoto');
+  const on = !!(settings.photo && photoURL);
+  el.hidden = !on;
+  document.body.classList.toggle('has-photo', on);
+  if (!on) { el.style.backgroundImage = ''; return; }
+  el.style.backgroundImage = `url("${photoURL}")`;
+  el.style.opacity = settings.photoOpacity / 100;
+  const blur = settings.photoBlur;
+  el.style.filter = blur ? `blur(${blur}px)` : '';
+  el.style.inset = blur ? `-${blur * 2}px` : '0';      // 흐리게 할 때 가장자리가 비치지 않게
+  const fit = settings.photoFit, size = settings.photoSize + '%';
+  el.style.backgroundRepeat = fit === 'tile' ? 'repeat' : 'no-repeat';
+  el.style.backgroundSize = fit === 'cover' ? 'cover' : fit === 'contain' ? 'contain' : `${size} auto`;
+}
+
+function syncPhotoInputs() {
+  const on = !!(settings.photo && photoURL);
+  $('mPhoto').textContent = on ? '사진 바꾸기' : '사진 고르기';
+  $('mPhotoDel').hidden = !on;
+  $('photoOpts').hidden = !on;
+  $('sPhotoOp').value = settings.photoOpacity;
+  $('sPhotoBlur').value = settings.photoBlur;
+  $('sPhotoFit').value = settings.photoFit;
+  $('sPhotoSize').value = settings.photoSize;
+  $('photoSizeRow').hidden = !['center', 'tile'].includes(settings.photoFit);
 }
 
 function setCustom(ch) {
@@ -1666,6 +1743,16 @@ function bindMenu() {
   $('sBg').oninput = e => setCustom({ bgColor: e.target.value, bgLight: 0 });
   $('sFg').oninput = e => setCustom({ fgColor: e.target.value });
   $('sBgLight').oninput = e => setCustom({ bgLight: +e.target.value });
+  $('mPhoto').onclick = () => $('photoInput').click();
+  $('photoInput').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) choosePhoto(f); };
+  $('mPhotoDel').onclick = removePhoto;
+  const photoSetting = (id, key, conv = Number) => {
+    $(id).oninput = $(id).onchange = e => { settings[key] = conv(e.target.value); saveSettings(); applyPhoto(); syncPhotoInputs(); };
+  };
+  photoSetting('sPhotoOp', 'photoOpacity');
+  photoSetting('sPhotoBlur', 'photoBlur');
+  photoSetting('sPhotoFit', 'photoFit', String);
+  photoSetting('sPhotoSize', 'photoSize');
   $('sFontFamily').onchange = e => { settings.font = e.target.value; saveSettings(); applySettings(); syncInkFrame(); };
   $('sAlign').onchange = e => { settings.align = e.target.value; saveSettings(); applySettings(); syncInkFrame(); };
   $('sSwipe').onchange = e => { settings.swipe = e.target.value; saveSettings(); };
@@ -1781,6 +1868,7 @@ async function renderRecent() {
 
 function init() {
   applySettings();
+  loadPhoto();
   buildToolbar();
   bindMenu();
 

@@ -30,7 +30,7 @@ let dbPromise = null;
 function db() {
   if (!dbPromise) {
     dbPromise = new Promise((resolve, reject) => {
-      const req = indexedDB.open('hanjeol-reader', 2);
+      const req = indexedDB.open('hanjeol-reader', 3);
       req.onupgradeneeded = () => {
         const d = req.result;
         if (!d.objectStoreNames.contains('files')) d.createObjectStore('files', { keyPath: 'id' });
@@ -38,6 +38,7 @@ function db() {
           const st = d.createObjectStore('recordings', { keyPath: 'id' });
           st.createIndex('docId', 'docId');
         }
+        if (!d.objectStoreNames.contains('assets')) d.createObjectStore('assets', { keyPath: 'id' });
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => { dbPromise = null; reject(req.error); };
@@ -83,6 +84,18 @@ export async function removeRecent(id) {
 
 /* ---------- IndexedDB: 내 목소리 녹음 ---------- */
 // { id: "문서id|구절키", docId, key, doc, text, blob, mime, duration, time }
+
+/* ---------- 그 밖의 파일 (배경 사진 등) ---------- */
+export function saveAsset(id, blob) {
+  return tx('readwrite', s => s.put({ id, blob, time: Date.now() }), 'assets');
+}
+export async function getAsset(id) {
+  const r = await tx('readonly', s => s.get(id), 'assets');
+  return r?.blob || null;
+}
+export function removeAsset(id) {
+  return tx('readwrite', s => s.delete(id), 'assets');
+}
 
 export const recId = (docId, key) => `${docId}|${key}`;
 

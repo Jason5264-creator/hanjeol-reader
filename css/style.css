@@ -334,3 +334,11 @@ body:has(#fnbar:not([hidden])) #myVoice { bottom: calc(96px + var(--safe-b)); }
 #fnbar, #toolbar, #speechBar, #dictSheet, #myVoice {
   --fg: #ece8df; --dim: #9a968e; --panel: #2a2a2e; --line: #3a3a40; color: var(--fg);
 }
+
+/* ---------- 배경 사진 (워터마크) ---------- */
+#bgPhoto {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background-repeat: no-repeat; background-position: center;
+}
+body.has-photo #verse { text-shadow: 0 0 3px var(--bg), 0 0 10px var(--bg); }  /* 사진 위에서도 글자가 읽히게 */
+#menu .row.photo span { margin-right: auto; }

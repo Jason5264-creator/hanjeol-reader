@@ -56,6 +56,7 @@
 
   <!-- 구절 읽기 화면 -->
   <section id="reader" class="screen" hidden>
+    <div id="bgPhoto" hidden></div>
     <div id="stage">
       <div id="wordHL"></div>
       <div id="speechHL"></div>
@@ -214,6 +215,24 @@
         <label>글자색 <input type="color" id="sFg"></label>
         <label>배경 밝기 <input type="range" id="sBgLight" min="-60" max="60" step="1"></label>
       </div>
+      <div class="row photo">
+        <span>배경 사진</span>
+        <button type="button" id="mPhoto">사진 고르기</button>
+        <button type="button" id="mPhotoDel" hidden>사진 빼기</button>
+      </div>
+      <div id="photoOpts" hidden>
+        <label>사진 진하기 <input type="range" id="sPhotoOp" min="3" max="100" step="1"></label>
+        <label>사진 흐리게 <input type="range" id="sPhotoBlur" min="0" max="20" step="1"></label>
+        <label>사진 놓기
+          <select id="sPhotoFit">
+            <option value="cover">화면 가득</option>
+            <option value="contain">사진 전체 보이게</option>
+            <option value="center">가운데에 작게 (워터마크)</option>
+            <option value="tile">바둑판처럼 반복</option>
+          </select>
+        </label>
+        <label id="photoSizeRow">사진 크기 <input type="range" id="sPhotoSize" min="10" max="100" step="1"></label>
+      </div>
       <label>글꼴
         <select id="sFontFamily">
           <option value="sans">고딕</option>
@@ -275,7 +294,7 @@
         <button type="button" id="mImport">필기 가져오기</button>
         <button type="button" id="mClearInk" class="danger">이 문서 필기 모두 지우기</button>
       </div>
-      <p class="ver">한절 리더 v0.8</p>
+      <p class="ver">한절 리더 v0.9</p>
     </form>
   </dialog>
 
@@ -295,6 +314,7 @@
 
   <div id="toast" role="status"></div>
   <div id="busy" hidden><div class="spinner"></div><p id="busyText">문서를 여는 중…</p></div>
+  <input type="file" id="photoInput" accept="image/*" hidden>
   <input type="file" id="fileInput" hidden
          accept=".pdf,.hwp,.hwpx,.docx,.pptx,.txt,.md,.csv,.doc,.ppt,application/pdf,text/plain">
   <input type="file" id="inkInput" hidden accept=".json,application/json">
