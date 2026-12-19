@@ -41,7 +41,7 @@ Rest a finger or a pen on the screen for a moment and the highlighter and colore
 
 Your ink is saved on this device, so it is still there when you open the same document again. Now choose Open another document in the menu and try a PDF, Word or HWP file.`;
 
-const APP_VERSION = '0.18.2';   // sw.js 의 VERSION 과 같이 바꾼다
+const APP_VERSION = '0.18.3';   // sw.js 의 VERSION 과 같이 바꾼다
 
 const DEFAULTS = {
   fontScale: 1, theme: 'black', bgColor: '#101820', fgColor: '#ece8df', bgLight: 0,
@@ -3716,10 +3716,14 @@ function init() {
   $('fnClose').onclick = () => showFnBar(false);
   $('fnExit').onclick = exitDocument;
   // 기능을 고르면 기능키 줄은 닫는다(글자를 가리지 않게). 글자 크기 단추는 여러 번 누르므로 남겨 둔다
-  const FN_KEEP = new Set(['fnSmaller', 'fnBigger', 'fnClose']);
+  // 가− · 가+ 는 여러 번 누르므로 바로 닫지 않고, 마지막으로 누르고 1.5초 뒤에 닫는다
+  const FN_SIZE = new Set(['fnSmaller', 'fnBigger']);
+  let fnSizeTimer = null;
   $('fnbar').addEventListener('click', e => {
     const b = e.target.closest('button');
-    if (!b || FN_KEEP.has(b.id) || !settings.fnAutoHide || !state.fnbar) return;
+    clearTimeout(fnSizeTimer);
+    if (!b || b.id === 'fnClose' || !settings.fnAutoHide || !state.fnbar) return;
+    if (FN_SIZE.has(b.id)) { fnSizeTimer = setTimeout(() => { if (state.fnbar) showFnBar(false); }, 1500); return; }
     showFnBar(false);
   });
   $('dictChip').onclick = () => setDictMode(false);
