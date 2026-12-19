@@ -3,6 +3,8 @@
 //         box, due, mastered, reviews }
 
 import * as store from './storage.js';
+import { parseCSV, guessDelimiter } from './csv.js';
+import { wordLang } from './dict.js';
 
 const KEY = 'words';
 let words = store.load(KEY, []);
@@ -132,6 +134,90 @@ export function importJSON(text) {
   }
   persist();
   return added;
+}
+
+/* ---------- 파일에서 불러오기: 백업 .json · 표 .csv/.tsv · 글 .txt ---------- */
+// 돌려줌: { added: 새로 넣은 수, updated: 뜻이 비어 있던 낱말에 뜻을 채운 수, skipped: 이미 있어서 건너뛴 수 }
+
+const HEADS = {
+  word: ['낱말', '단어', '어휘', 'word', 'term', 'front', 'vocabulary', 'expression'],
+  base: ['기본형', '원형', 'base', 'lemma'],
+  meaning: ['뜻', '의미', '풀이', 'meaning', 'definition', 'back', 'translation', '해석'],
+  sentence: ['예문', '문장', 'example', 'sentence', 'context'],
+  doc: ['문서', '출처', 'source', 'doc', 'document'],
+  added: ['저장한 날', '날짜', 'date', 'added'],
+};
+
+function headIndex(header) {
+  const h = header.map(x => x.trim().toLowerCase());
+  const idx = {};
+  for (const [k, names] of Object.entries(HEADS)) {
+    const i = h.findIndex(x => names.includes(x));
+    if (i >= 0) idx[k] = i;
+  }
+  return idx;
+}
+
+function addOne(e, res) {
+  const word = (e.word || '').trim();
+  if (!word) return;
+  const lang = e.lang || wordLang(word);
+  const exist = findAny(word, e.base || word, lang);
+  if (exist) {
+    if (!exist.meaning && e.meaning) { exist.meaning = e.meaning; if (!exist.sentence && e.sentence) exist.sentence = e.sentence; res.updated++; }
+    else res.skipped++;
+    return;
+  }
+  const t = e.added ? Date.parse(e.added) : NaN;
+  words.push({
+    id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+    word, base: (e.base || word).trim(), lang,
+    meaning: (e.meaning || '').trim(), sentence: (e.sentence || '').trim(), doc: (e.doc || '').trim(),
+    docId: null, key: null,
+    added: isNaN(t) ? Date.now() : t, box: 0, due: Date.now(), mastered: false, reviews: 0,
+  });
+  res.added++;
+}
+
+export function importFile(name, text) {
+  text = text.replace(/^\ufeff/, '');
+  const ext = (name.match(/\.([a-z]+)$/i)?.[1] || '').toLowerCase();
+  const res = { added: 0, updated: 0, skipped: 0 };
+  // 백업 .json
+  if (ext === 'json' || text.trimStart().startsWith('{')) {
+    const data = JSON.parse(text);
+    if (data.app !== 'hanjeol-reader' || data.type !== 'wordbook' || !Array.isArray(data.words)) throw new Error('한절 리더 단어장 백업 파일이 아닙니다');
+    for (const w of data.words) {
+      if (!w.word || !w.lang) continue;
+      const exist = findAny(w.word, w.base, w.lang);
+      if (exist) {
+        if (!exist.meaning && w.meaning) { exist.meaning = w.meaning; res.updated++; } else res.skipped++;
+        continue;
+      }
+      words.push({ ...w, id: w.id || Date.now().toString(36) + Math.random().toString(36).slice(2, 6) });   // 복습 기록까지 그대로
+      res.added++;
+    }
+  } else if (ext === 'csv' || ext === 'tsv' || /[,\t;]/.test(text.split(/\r?\n/, 1)[0])) {
+    // 표: 첫 줄이 머리글이면 이름으로 칸을 찾고, 아니면 1칸 낱말 · 2칸 뜻 · 3칸 예문
+    const rows = parseCSV(text, ext === 'tsv' ? '\t' : guessDelimiter(text));
+    let idx = headIndex(rows[0] || []);
+    if (idx.word !== undefined) rows.shift();
+    else idx = { word: 0, meaning: 1, sentence: 2 };
+    for (const r of rows) {
+      const g = k => (idx[k] !== undefined ? r[idx[k]] || '' : '');
+      addOne({ word: g('word'), base: g('base'), meaning: g('meaning'), sentence: g('sentence'), doc: g('doc'), added: g('added') }, res);
+    }
+  } else {
+    // 글: 한 줄에 낱말 하나. "낱말 - 뜻", "낱말 : 뜻", "낱말 = 뜻", "낱말<탭>뜻" 도 됨
+    for (const line of text.split(/\r?\n/)) {
+      const l = line.trim();
+      if (!l || l.startsWith('#')) continue;
+      const m = l.match(/^(.+?)\s*(?:\t|\s[-–—:=]\s|:\s|=)\s*(.+)$/);
+      addOne(m ? { word: m[1], meaning: m[2] } : { word: l }, res);
+    }
+  }
+  if (res.added || res.updated) persist();
+  return res;
 }
 
 /* ---------- 읽기 화면에서 저장한 낱말 표시용 ---------- */

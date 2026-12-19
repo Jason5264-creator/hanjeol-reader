@@ -4,6 +4,7 @@ import { InkLayer, TOOLS } from './ink.js';
 import * as store from './storage.js';
 import { lookup, cleanWord, wordLang, externalLinks } from './dict.js';
 import * as wb from './wordbook.js';
+import { parseCSV } from './csv.js';
 import * as sp from './speech.js';
 import { VerseRecorder, recSupported, fmtTime, fileExt } from './recorder.js';
 
@@ -2179,25 +2180,6 @@ const DECO_NAME_TO_COLOR = { 노랑: '#ffe14d', 빨강: '#ff6b6b', 파랑: '#4fc
 const lineFromName = n => (DECO_LINES.find(x => x[1] === n) || [null])[0];
 const normText = t => String(t || '').replace(/\s+/g, ' ').trim();
 
-function parseCSV(text) {
-  const rows = [];
-  let row = [], cell = '', q = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) {
-      if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
-      else cell += c;
-    } else if (c === '"') q = true;
-    else if (c === ',') { row.push(cell); cell = ''; }
-    else if (c === '\n' || c === '\r') {
-      if (c === '\r' && text[i + 1] === '\n') i++;
-      row.push(cell); rows.push(row); row = []; cell = '';
-    } else cell += c;
-  }
-  if (cell || row.length) { row.push(cell); rows.push(row); }
-  return rows.filter(r => r.some(x => x !== ''));
-}
-
 // "#rrggbb" 로. rgb()/rgba() 면 가장 가까운 표시 색
 function toHexColor(css, palette) {
   if (!css) return null;
@@ -2740,8 +2722,17 @@ function init() {
     const f = e.target.files[0];
     e.target.value = '';
     if (!f) return;
-    try { const n = wb.importJSON(await f.text()); toast(`낱말 ${n}개를 가져왔습니다`); renderWordbook(); }
-    catch (err) { toast(err.message || '단어장 파일이 아닙니다'); }
+    try {
+      const r = wb.importFile(f.name, await f.text());
+      const extra = [];
+      if (r.updated) extra.push(`비어 있던 뜻 ${r.updated}개 채움`);
+      if (r.skipped) extra.push(`이미 있는 ${r.skipped}개는 건너뜀`);
+      const tail = extra.length ? ` (${extra.join(', ')})` : '';
+      toast(r.added ? `낱말 ${r.added}개를 불러왔습니다${tail}`
+        : r.updated ? `새 낱말은 없고, ${extra.join(', ')}`
+        : `새로 넣을 낱말이 없습니다 (이미 있는 낱말 ${r.skipped}개)`, 3500);
+      renderWordbook();
+    } catch (err) { console.error(err); toast(err.message || '단어장 파일이 아닙니다', 3000); }
   };
   $('wbClearMastered').onclick = () => {
     $('wbMenu').hidden = true;

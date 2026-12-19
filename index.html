@@ -236,7 +236,7 @@
     <div id="wbMenu" hidden>
       <button id="wbExportCsv">CSV로 내보내기 (엑셀·Anki)</button>
       <button id="wbExportJson">단어장 백업 (JSON)</button>
-      <button id="wbImport">단어장 백업 가져오기</button>
+      <button id="wbImport">파일에서 불러오기 (백업 · CSV · 글)</button>
       <button id="wbClearMastered" class="danger">외운 낱말 모두 지우기</button>
     </div>
 
@@ -371,7 +371,7 @@
         <button type="button" id="mImport">필기 가져오기</button>
         <button type="button" id="mClearInk" class="danger">이 문서 필기 모두 지우기</button>
       </div>
-      <p class="ver">한절 리더 v0.11.2</p>
+      <p class="ver">한절 리더 v0.11.3</p>
     </form>
   </dialog>
 
@@ -395,7 +395,7 @@
   <input type="file" id="fileInput" hidden
          accept=".pdf,.hwp,.hwpx,.docx,.pptx,.txt,.md,.csv,.doc,.ppt,application/pdf,text/plain">
   <input type="file" id="inkInput" hidden accept=".json,application/json">
-  <input type="file" id="wbInput" hidden accept=".json,application/json">
+  <input type="file" id="wbInput" hidden accept=".json,.csv,.tsv,.txt,application/json,text/csv,text/tab-separated-values,text/plain">
 
   <script type="module" src="js/app.js"></script>
 </body>
