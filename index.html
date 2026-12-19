@@ -37,7 +37,7 @@
         <table>
           <tr><th>톡</th><td>다음 구절</td></tr>
           <tr><th>톡톡</th><td>원본 문서 보기 (원본에서 문장을 톡 → 그 구절부터 읽기)</td></tr>
-          <tr><th>📜 화면가득</th><td>문서 전체를 화면 가득 이어서 보고 위아래로 밀어 읽기 (톡톡 → 그 구절부터 한절 보기)</td></tr>
+          <tr><th>📜 화면가득</th><td>문서 전체를 화면 가득 이어서 보고 위아래로 밀어 읽기 (톡톡 → 그 구절부터 한절 보기, 길게 누르기·펜 → 필기)</td></tr>
           <tr><th>오른쪽 아래 ⋯</th><td>기능키 줄(읽어주기 · 사전 · 책갈피 · 포스트잇 · 표시 · 필기 · 원본 · 설정 · 나가기 …) 보이기·숨기기</td></tr>
           <tr><th>오른쪽·아래로 밀기</th><td>다음 구절</td></tr>
           <tr><th>왼쪽·위로 밀기</th><td>이전 구절 <small>(글이 길면 위아래로 밀어 스크롤하고, 끝에서 한 번 더 밀면 넘어감)</small></td></tr>
@@ -71,7 +71,9 @@
       <canvas id="inkOver" class="ink"></canvas>
     </div>
     <!-- 화면가득 보기: 문서 전체를 이어서, 위아래로 밀어 읽기 -->
+    <canvas id="flowUnder" class="flow-ink" hidden></canvas>
     <div id="flow" hidden><div id="flowText"></div></div>
+    <canvas id="flowOver" class="flow-ink" hidden></canvas>
     <button id="flowExit" hidden>☝ 한절 보기</button>
     <div id="progress"><div id="bar"></div></div>
     <div id="count"></div>
@@ -442,7 +444,7 @@
       <div class="row">
         <button type="button" id="mInkFile">🖍 필기 파일 (내보내기 · 불러오기)</button>
       </div>
-      <p class="ver">한절 리더 v0.13.0</p>
+      <p class="ver">한절 리더 v0.13.1</p>
     </form>
   </dialog>
 

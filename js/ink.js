@@ -160,13 +160,14 @@ export class InkLayer {
   eraserRadius() { return this.em * ERASER_R * (this.opts.eraserSize || 1); }
 
   // 'stroke': 닿은 획을 통째로 / 'part': 닿은 부분만 (획이 둘로 나뉠 수 있음)
-  erase(x, y) {
+  // 바뀌면 새 배열, 안 바뀌면 null
+  eraseFrom(strokes, x, y) {
     const r = this.eraserRadius();
     const o = this.origin;
     const hit = ([nx, ny]) => { const [sx, sy] = this.toScreen(nx, ny); return Math.hypot(sx + o.left - x, sy + o.top - y) < r; };
     let changed = false;
     const out = [];
-    for (const s of this._strokes) {
+    for (const s of strokes) {
       if (!s.pts.some(hit)) { out.push(s); continue; }
       changed = true;
       if (this.opts.eraserMode !== 'part') continue;
@@ -177,7 +178,12 @@ export class InkLayer {
       }
       if (run.length > 1 || (run.length && !s.line)) out.push({ ...s, pts: run });
     }
-    if (!changed) return;
+    return changed ? out : null;
+  }
+
+  erase(x, y) {
+    const out = this.eraseFrom(this._strokes, x, y);
+    if (!out) return;
     if (this.active && !this.active.saved) { this.snapshot(); this.active.saved = true; }
     this._strokes = out;
     this.redraw();
@@ -201,7 +207,10 @@ export class InkLayer {
     this._fg = null;
     const all = this.active && this.active.tool !== 'eraser' ? [...this._strokes, this.active] : this._strokes;
     for (const s of all) this.drawStroke(s);
-    // 지우개 동그라미
+    this.drawEraserRing();
+  }
+
+  drawEraserRing() {
     if (this.active?.tool === 'eraser') {
       const ctx = this.over.getContext('2d');
       const o = this.origin;
@@ -318,4 +327,117 @@ export function drawSample(canvas, tool, opts) {
     : Array.from({ length: 17 }, (_, i) => [0.1 + 0.8 * i / 16, 0.5 + 0.22 * Math.sin(i / 16 * Math.PI * 2), 0.5]);
   layer.strokes = [{ tool: k, color: tool.color, w: opts[k + 'Width'] ?? 1, a: opts[k + 'Alpha'] ?? 1, line, pts }];
   layer.redraw();
+}
+
+// 화면가득 보기의 필기: 문단마다 따로, 문단 상자 기준 0~1 비율 좌표로 저장
+// data = { 문단번호: [획...] }. 화면에 보이는 문단만 그린다 (캔버스는 화면 크기)
+export class FlowInk extends InkLayer {
+  constructor(under, over, visibleParas) {
+    super(under, over);
+    this.visibleParas = visibleParas;   // () => [{ p, rect }] (화면 좌표)
+    this.data = {};
+    this.fhist = [];
+  }
+
+  paraAt(y) {
+    const list = this.visibleParas();
+    let best = null, bd = Infinity;
+    for (const it of list) {
+      const d = y < it.rect.top ? it.rect.top - y : y > it.rect.bottom ? y - it.rect.bottom : 0;
+      if (d < bd) { bd = d; best = it; }
+    }
+    return best;
+  }
+
+  begin(tool, x, y, pressure) {
+    if (tool.tool === 'eraser') {
+      this.active = { tool: 'eraser', saved: {}, x, y };
+      this.eraseAll(x, y);
+      this.redraw();
+      return;
+    }
+    const at = this.paraAt(y);
+    if (!at) return;
+    this.ap = at.p;
+    this.box = at.rect;
+    super.begin(tool, x, y, pressure);
+  }
+
+  move(x, y, pressure) {
+    const a = this.active;
+    if (!a) return;
+    if (a.tool === 'eraser') {
+      const { x: px, y: py } = a;
+      const step = Math.max(2, this.eraserRadius() / 2);
+      const n = Math.max(1, Math.ceil(Math.hypot(x - px, y - py) / step));
+      for (let i = 1; i <= n; i++) this.eraseAll(px + (x - px) * i / n, py + (y - py) * i / n);
+      a.x = x; a.y = y;
+      this.redraw();
+      return;
+    }
+    this.box = this.paraBox(this.ap) || this.box;
+    super.move(x, y, pressure);
+  }
+
+  end() {
+    const a = this.active;
+    if (!a || a.tool === 'eraser') { this.active = null; this.redraw(); return null; }
+    this.box = this.paraBox(this.ap) || this.box;
+    // super.end 은 this._strokes 에 붙이므로, 그 문단 획을 잠시 넣어 두고 돌려받는다
+    const p = this.ap;
+    const before = this.data[p] || [];
+    this._strokes = before;
+    this.hist = [];
+    const s = super.end();
+    if (s) {
+      this.fhist.push({ p, prev: before });
+      if (this.fhist.length > 60) this.fhist.shift();
+      this.data[p] = this._strokes;
+    }
+    this._strokes = [];
+    this.redraw();
+    return s;
+  }
+
+  paraBox(p) { return this.visibleParas().find(it => it.p === p)?.rect; }
+
+  eraseAll(x, y) {
+    let any = false;
+    for (const it of this.visibleParas()) {
+      const cur = this.data[it.p];
+      if (!cur?.length) continue;
+      this.box = it.rect;
+      const out = this.eraseFrom(cur, x, y);
+      if (!out) continue;
+      if (!this.active.saved[it.p]) { this.fhist.push({ p: it.p, prev: cur }); this.active.saved[it.p] = true; }
+      if (out.length) this.data[it.p] = out; else delete this.data[it.p];
+      any = true;
+    }
+    if (any) this.onErase?.();
+  }
+
+  undo() {
+    const h = this.fhist.pop();
+    if (!h) return false;
+    if (h.prev.length) this.data[h.p] = h.prev; else delete this.data[h.p];
+    this.redraw();
+    return true;
+  }
+
+  redraw() {
+    this.clearCanvas();
+    this._fg = null;
+    const list = this.visibleParas();
+    for (const it of list) {
+      const strokes = this.data[it.p];
+      if (!strokes?.length) continue;
+      this.box = it.rect;
+      for (const s of strokes) this.drawStroke(s);
+    }
+    if (this.active && this.active.tool !== 'eraser') {
+      this.box = this.paraBox(this.ap) || this.box;
+      if (this.box) this.drawStroke(this.active);
+    }
+    this.drawEraserRing();
+  }
 }

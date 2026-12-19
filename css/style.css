@@ -444,10 +444,12 @@ body.has-photo #verse { text-shadow: 0 0 3px var(--bg), 0 0 10px var(--bg); }  /
 /* ---------- 화면가득 보기 ---------- */
 #flow {
   position: absolute; inset: 0; z-index: 4; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
-  background: var(--bg); color: var(--fg); outline: none; touch-action: pan-y;
+  background: transparent; color: var(--fg); outline: none; touch-action: pan-y;
   padding: calc(18px + env(safe-area-inset-top, 0px)) 0 calc(90px + var(--safe-b));
 }
-body:has(#bgPhoto:not([hidden])) #flow { background: transparent; }
+body.flow-on #stage { visibility: hidden; }
+.flow-ink { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 4; pointer-events: none; }
+#flow.drawing { touch-action: none; user-select: none; -webkit-user-select: none; cursor: crosshair; }
 #flowText { max-width: 42em; margin: 0 auto; padding: 0 18px; line-height: 1.75; word-break: keep-all; overflow-wrap: anywhere; }
 #flowText p { margin: 0 0 1em; }
 #flowText .fv { border-radius: 3px; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
