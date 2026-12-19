@@ -24,6 +24,7 @@
       <div class="home-actions">
         <button id="openBtn" class="primary">문서 열기</button>
         <button id="sampleBtn">예시 글로 해 보기</button>
+        <button id="homeWords">🗂 단어장</button>
       </div>
       <p class="formats">PDF · HWP · HWPX · DOCX · PPTX · TXT</p>
       <div id="dropHint" class="drop-hint">여기로 파일을 끌어다 놓아도 됩니다</div>
@@ -42,6 +43,7 @@
           <tr><th>길게 누르기</th><td>형광펜·색연필 도구가 나타남 → 그대로 움직이면 칠해짐</td></tr>
           <tr><th>살짝 밀어 올리기</th><td>기능키 줄(사전 · 필기 · 원본 · 글자 크기 · 설정)이 나타남. 내려 밀면 사라짐</td></tr>
           <tr><th>사전</th><td>기능키 줄의 📖 사전을 누르고 낱말 위에 손가락을 대면 뜻이 뜸 (영한 · 영영 · 국어 · 한영)</td></tr>
+          <tr><th>단어장</th><td>사전 창의 ☆ 를 누르면 낱말과 그 문장이 저장됨. 🗂 단어장에서 복습·내보내기</td></tr>
           <tr><th>펜(S펜·애플펜슬)</th><td>바로 그리기 (메뉴에서 끌 수 있음)</td></tr>
           <tr><th>키보드</th><td>→ / 스페이스: 다음 · ←: 이전 · Enter: 원본 · +/−: 확대·축소</td></tr>
         </table>
@@ -68,21 +70,9 @@
       <button id="fnOrig" class="fn"><span>📄</span>원본</button>
       <button id="fnSmaller" class="fn"><span>가−</span>작게</button>
       <button id="fnBigger" class="fn"><span>가+</span>크게</button>
+      <button id="fnWords" class="fn"><span>🗂</span>단어장</button>
       <button id="fnMenu" class="fn"><span>⚙</span>설정</button>
       <button id="fnClose" class="fn"><span>⌄</span>닫기</button>
-    </div>
-
-    <!-- 사전 결과 -->
-    <div id="dictSheet" hidden>
-      <div class="dict-head">
-        <strong id="dictWord"></strong>
-        <span id="dictPhon"></span>
-        <button id="dictSpeak" title="발음 듣기" aria-label="발음 듣기">🔊</button>
-        <span class="grow"></span>
-        <button id="dictClose" aria-label="닫기">✕</button>
-      </div>
-      <div id="dictBody"></div>
-      <div id="dictLinks"></div>
     </div>
 
     <div id="toolbar" hidden>
@@ -109,6 +99,62 @@
     <div id="origScroll"><div id="origContent"></div></div>
   </section>
 
+  <!-- 단어장 -->
+  <section id="wordbook" class="screen" hidden>
+    <header>
+      <button id="wbBack">← 돌아가기</button>
+      <strong id="wbTitle">단어장</strong>
+      <span class="grow"></span>
+      <button id="wbReview" class="primary">복습</button>
+      <button id="wbMore" aria-label="더 보기">⋯</button>
+    </header>
+    <div class="wb-controls">
+      <input type="search" id="wbSearch" placeholder="낱말·뜻·예문 찾기">
+      <select id="wbFilter">
+        <option value="learning">외우는 중</option>
+        <option value="mastered">외운 낱말</option>
+        <option value="all">전체</option>
+      </select>
+      <select id="wbScope">
+        <option value="all">모든 문서</option>
+        <option value="doc">이 문서</option>
+      </select>
+      <select id="wbSort">
+        <option value="recent">최근 저장</option>
+        <option value="alpha">가나다·ABC</option>
+        <option value="due">복습 순서</option>
+      </select>
+    </div>
+    <p id="wbSummary"></p>
+    <ul id="wbList"></ul>
+    <p id="wbEmpty" hidden>아직 저장한 낱말이 없습니다.<br>읽기 화면에서 📖 사전으로 낱말을 찾은 뒤 ☆ 를 누르면 여기에 모입니다.</p>
+
+    <div id="wbMenu" hidden>
+      <button id="wbExportCsv">CSV로 내보내기 (엑셀·Anki)</button>
+      <button id="wbExportJson">단어장 백업 (JSON)</button>
+      <button id="wbImport">단어장 백업 가져오기</button>
+      <button id="wbClearMastered" class="danger">외운 낱말 모두 지우기</button>
+    </div>
+
+    <!-- 복습 카드 -->
+    <div id="review" hidden>
+      <div class="rv-top">
+        <span id="rvCount"></span>
+        <button id="rvClose" aria-label="복습 끝내기">✕</button>
+      </div>
+      <div id="rvCard">
+        <div id="rvWord"></div>
+        <div id="rvSentence"></div>
+        <div id="rvMeaning" hidden></div>
+        <p id="rvHint">카드를 톡 치면 뜻이 보입니다</p>
+      </div>
+      <div class="rv-actions">
+        <button id="rvNo">몰라요</button>
+        <button id="rvYes" class="primary">알아요</button>
+      </div>
+    </div>
+  </section>
+
   <!-- 메뉴 -->
   <dialog id="menu">
     <form method="dialog">
@@ -120,6 +166,7 @@
         <button type="button" id="mOpen">다른 문서 열기</button>
         <button type="button" id="mHome">처음 화면</button>
         <button type="button" id="mOriginal">원본 보기</button>
+        <button type="button" id="mWords">단어장</button>
       </div>
       <label>글자 크기 <input type="range" id="sFont" min="0.5" max="3" step="0.05"></label>
       <label>배경
@@ -171,15 +218,30 @@
         <button type="button" id="mImport">필기 가져오기</button>
         <button type="button" id="mClearInk" class="danger">이 문서 필기 모두 지우기</button>
       </div>
-      <p class="ver">한절 리더 v0.2</p>
+      <p class="ver">한절 리더 v0.3</p>
     </form>
   </dialog>
+
+  <!-- 사전 결과 -->
+  <div id="dictSheet" hidden>
+    <div class="dict-head">
+      <strong id="dictWord"></strong>
+      <span id="dictPhon"></span>
+      <button id="dictSpeak" title="발음 듣기" aria-label="발음 듣기">🔊</button>
+      <button id="dictSave" title="단어장에 저장" aria-label="단어장에 저장">☆</button>
+      <span class="grow"></span>
+      <button id="dictClose" aria-label="닫기">✕</button>
+    </div>
+    <div id="dictBody"></div>
+    <div id="dictLinks"></div>
+  </div>
 
   <div id="toast" role="status"></div>
   <div id="busy" hidden><div class="spinner"></div><p id="busyText">문서를 여는 중…</p></div>
   <input type="file" id="fileInput" hidden
          accept=".pdf,.hwp,.hwpx,.docx,.pptx,.txt,.md,.csv,.doc,.ppt,application/pdf,text/plain">
   <input type="file" id="inkInput" hidden accept=".json,application/json">
+  <input type="file" id="wbInput" hidden accept=".json,application/json">
 
   <script type="module" src="js/app.js"></script>
 </body>

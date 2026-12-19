@@ -169,7 +169,14 @@ function parseWiktExtract(extract, langHead, skipRe) {
     }
     if (!inLang || skip || !line) continue;
     const text = line.replace(/^[#*:;]+\s*/, '');
-    if (text) out.push({ text });
+    if (!text) continue;
+    // 영어 예문 + 한국어 번역 줄 ("He is reading a newspaper. 그는 신문을 읽고 있다.") → 앞 뜻의 예문으로
+    const prev = out[out.length - 1];
+    if (/^[A-Z"“'][^가-힣]*[.!?]["”']?\s+.*[가-힣]/.test(text) && prev?.text) {
+      if (!prev.example) prev.example = text;
+      continue;
+    }
+    out.push({ text });
   }
   // 내용 없는 제목 빼기: 제목 뒤에 다음 언어 제목이 나오기 전까지 글이 하나도 없으면 뺀다
   const keep = out.map((x, i) => {

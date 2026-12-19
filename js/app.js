@@ -3,6 +3,7 @@ import { segmentDocument } from './segment.js';
 import { InkLayer, TOOLS } from './ink.js';
 import * as store from './storage.js';
 import { lookup, cleanWord, wordLang, externalLinks } from './dict.js';
+import * as wb from './wordbook.js';
 
 const $ = id => document.getElementById(id);
 
@@ -57,8 +58,9 @@ function busy(on, text) {
 }
 
 function show(screen) {
+  if (screen !== state.screen) closeDict();
   state.screen = screen;
-  for (const s of ['home', 'reader', 'original']) $(s).hidden = s !== screen;
+  for (const s of ['home', 'reader', 'original', 'wordbook']) $(s).hidden = s !== screen;
 }
 
 function applySettings() {
@@ -142,7 +144,7 @@ function showVerse(i, dir = 0) {
   const render = () => {
     state.idx = i;
     const v = state.verses[i];
-    el.textContent = v.text;
+    renderVerseText(el, v.text);
     renderContext();
     $('scroller').scrollTop = 0;
     $('count').textContent = `${i + 1} / ${n}`;
@@ -168,6 +170,22 @@ function showVerse(i, dir = 0) {
   } else {
     render();
   }
+}
+
+// 구절 글자 넣기: 단어장에 있는 낱말은 밑줄
+function renderVerseText(el, text) {
+  el.textContent = '';
+  let pos = 0;
+  for (const [a, b] of wb.savedRanges(text)) {
+    if (a < pos) continue;
+    if (a > pos) el.appendChild(document.createTextNode(text.slice(pos, a)));
+    const sp = document.createElement('span');
+    sp.className = 'saved';
+    sp.textContent = text.slice(a, b);
+    el.appendChild(sp);
+    pos = b;
+  }
+  if (pos < text.length) el.appendChild(document.createTextNode(text.slice(pos)));
 }
 
 function renderContext() {
@@ -365,17 +383,49 @@ function openDict(p) {
   const lang = wordLang(word);
   // 낱말이 화면 아래쪽에 있으면 결과 창을 위쪽에
   // 결과 창은 낱말을 가리지 않도록 낱말 반대쪽에
-  const top = Math.min(...p.rects.map(q => q.top)), bottom = Math.max(...p.rects.map(q => q.bottom));
-  const atTop = (top + bottom) / 2 > innerHeight / 2;
-  sheet.classList.toggle('top', atTop);
-  const room = atTop ? top - 24 : innerHeight - bottom - (state.fnbar ? 100 : 24);
-  sheet.style.maxHeight = Math.max(180, Math.min(room, innerHeight * 0.6)) + 'px';
-  sheet.style.bottom = atTop ? '' : (state.fnbar ? '' : '16px');
+  const rects = p.rects || [];
+  const bar = state.screen === 'reader' && state.fnbar;
+  if (rects.length) {
+    const top = Math.min(...rects.map(q => q.top)), bottom = Math.max(...rects.map(q => q.bottom));
+    const atTop = (top + bottom) / 2 > innerHeight / 2;
+    sheet.classList.toggle('top', atTop);
+    const room = atTop ? top - 24 : innerHeight - bottom - (bar ? 100 : 24);
+    sheet.style.maxHeight = Math.max(180, Math.min(room, innerHeight * 0.6)) + 'px';
+    sheet.style.bottom = atTop ? '' : (bar ? '' : '16px');
+  } else {
+    sheet.classList.remove('top');
+    sheet.style.maxHeight = innerHeight * 0.6 + 'px';
+    sheet.style.bottom = '16px';
+  }
   sheet.hidden = false;
   $('dictWord').textContent = word;
   $('dictPhon').textContent = '';
   $('dictSpeak').hidden = !('speechSynthesis' in window);
   $('dictSpeak').onclick = () => speak(word, lang);
+
+  // 단어장 저장 (☆ / ★)
+  const parts = [];
+  let base = word;
+  const ctx = p.context || readerContext();
+  const saveBtn = $('dictSave');
+  const markSaved = () => {
+    const w = wb.findAny(word, base, lang);
+    saveBtn.textContent = w ? '★' : '☆';
+    saveBtn.classList.toggle('on', !!w);
+    saveBtn.title = w ? '단어장에서 빼기' : '단어장에 저장';
+    return w;
+  };
+  markSaved();
+  saveBtn.onclick = () => {
+    const w = wb.findAny(word, base, lang);
+    if (w) { wb.remove(w.id); toast('단어장에서 뺐습니다'); }
+    else {
+      wb.add({ word, base, lang, meaning: meaningFrom(parts), ...ctx });
+      toast('단어장에 저장했습니다');
+    }
+    markSaved();
+    refreshVerseText();
+  };
   const body = $('dictBody');
   body.innerHTML = '';
   body.scrollTop = 0;
@@ -398,6 +448,11 @@ function openDict(p) {
     if (req !== dictReq) return;
     body.querySelector('.loading')?.remove();
     done++;
+    parts.push(part);
+    if (part.result?.word && (part.id === 'koWikt' || base === word)) base = part.result.word;
+    // 저장해 둔 낱말인데 뜻이 비어 있으면 채워 넣기
+    const saved = markSaved();
+    if (saved && !saved.meaning) { const m = meaningFrom(parts); if (m) wb.update(saved.id, { meaning: m }); }
     const sec = el('div', 'dsec');
     const src = el('div', 'dsrc');
     src.appendChild(el('span', null, part.label));
@@ -435,6 +490,188 @@ function openDict(p) {
     body.querySelector('.loading')?.remove();
     if (!done) body.appendChild(el('p', 'none', '찾을 수 없습니다.'));
   });
+}
+
+// 사전 결과에서 짧은 뜻 뽑기 (단어장용): 영한·국어 → 영영 → 한영 순으로 앞의 뜻 두세 개
+function meaningFrom(parts) {
+  const order = ['koWikt', 'freeDict', 'enWikt'];
+  for (const id of order) {
+    const r = parts.find(x => x.id === id)?.result;
+    if (!r) continue;
+    const texts = r.items.filter(i => i.text && !i.small && !/^(IPA|발음|\[|\/)/.test(i.text) && !/[•]/.test(i.text)).map(i => i.text);
+    if (texts.length) {
+      let m = texts.slice(0, 3).join(' / ');
+      if (m.length > 160) m = m.slice(0, 157) + '…';
+      return m;
+    }
+  }
+  return '';
+}
+
+// 읽기 화면에서 저장할 때 함께 남기는 문장·문서 정보
+function readerContext() {
+  const v = state.verses[state.idx];
+  if (state.screen !== 'reader' || !v) return {};
+  return { sentence: v.text, doc: state.name, docId: state.id, key: verseKey(v) };
+}
+
+function refreshVerseText() {
+  const v = state.verses[state.idx];
+  if (state.screen === 'reader' && v) { renderVerseText($('verse'), v.text); syncInkFrame(); }
+}
+
+/* ================= 단어장 화면 ================= */
+
+let wbReturn = 'home';
+
+function openWordbook() {
+  if (state.screen !== 'wordbook') wbReturn = state.screen === 'original' ? 'reader' : state.screen;
+  setDictMode(false);
+  show('wordbook');
+  $('wbScope').disabled = !state.doc;
+  if (!state.doc) $('wbScope').value = 'all';
+  renderWordbook();
+}
+
+function closeWordbook() {
+  $('review').hidden = true;
+  $('wbMenu').hidden = true;
+  if (wbReturn === 'reader' && state.doc) { show('reader'); ink.resize(); refreshVerseText(); }
+  else goHome();
+}
+
+function boxDots(w) {
+  if (w.mastered) return '✓ 외움';
+  return '●'.repeat(w.box) + '○'.repeat(wb.MAX_BOX - w.box);
+}
+
+function sentenceWithMark(container, w) {
+  const s = w.sentence || '';
+  const forms = [w.word, w.base].filter(Boolean);
+  let idx = -1, len = 0;
+  for (const f of forms) {
+    const i = w.lang === 'en' ? s.toLowerCase().indexOf(f.toLowerCase()) : s.indexOf(f);
+    if (i >= 0) { idx = i; len = f.length; break; }
+  }
+  container.textContent = '';
+  if (idx < 0) { container.textContent = s; return; }
+  container.append(s.slice(0, idx), el('mark', null, s.slice(idx, idx + len)), s.slice(idx + len));
+}
+
+function renderWordbook() {
+  const q = $('wbSearch').value.trim().toLowerCase();
+  const filter = $('wbFilter').value, scope = $('wbScope').value, sort = $('wbSort').value;
+  let list = wb.all().slice();
+  const total = list.length;
+  if (scope === 'doc' && state.id) list = list.filter(w => w.docId === state.id);
+  if (filter === 'learning') list = list.filter(w => !w.mastered);
+  else if (filter === 'mastered') list = list.filter(w => w.mastered);
+  if (q) list = list.filter(w => [w.word, w.base, w.meaning, w.sentence].some(x => (x || '').toLowerCase().includes(q)));
+  if (sort === 'alpha') list.sort((a, b) => a.base.localeCompare(b.base, 'ko'));
+  else if (sort === 'due') list.sort((a, b) => (a.mastered - b.mastered) || a.due - b.due);
+  else list.sort((a, b) => b.added - a.added);
+
+  const due = wb.dueList().length;
+  $('wbTitle').textContent = `단어장 (${total})`;
+  $('wbReview').textContent = due ? `복습 ${due}` : '복습';
+  $('wbSummary').textContent = total ? `${list.length}개 보는 중 · 오늘 복습할 낱말 ${due}개` : '';
+  $('wbEmpty').hidden = total > 0;
+
+  const ul = $('wbList');
+  ul.innerHTML = '';
+  for (const w of list.slice(0, 500)) {
+    const li = el('li');
+    const head = el('div', 'wb-w');
+    head.appendChild(el('strong', null, w.word));
+    if (w.base && w.base !== w.word) head.appendChild(el('span', 'b', `(${w.base})`));
+    head.appendChild(el('span', 'boxes' + (w.mastered ? ' done' : ''), boxDots(w)));
+    li.appendChild(head);
+    li.appendChild(el('div', 'wb-m' + (w.meaning ? '' : ' empty'), w.meaning || '뜻이 비어 있습니다 (📖 사전 또는 ✎ 로 채우기)'));
+    if (w.sentence) { const s = el('div', 'wb-s'); sentenceWithMark(s, w); li.appendChild(s); }
+    li.appendChild(el('div', 'wb-meta', [w.doc, new Date(w.added).toLocaleDateString('ko-KR')].filter(Boolean).join(' · ')));
+    const act = el('div', 'wb-act');
+    const btn = (label, fn) => { const b = el('button', null, label); b.onclick = fn; act.appendChild(b); };
+    btn('📖 사전', () => openDict({ word: w.base || w.word, context: { sentence: w.sentence, doc: w.doc, docId: w.docId, key: w.key } }));
+    btn('🔊', () => speak(w.base || w.word, w.lang));
+    if (w.key && w.docId) btn('↪ 문장으로', () => goToSentence(w));
+    btn('✎ 뜻', () => {
+      const m = prompt(`"${w.word}" 의 뜻`, w.meaning || '');
+      if (m !== null) { wb.update(w.id, { meaning: m.trim() }); renderWordbook(); }
+    });
+    btn(w.mastered ? '↺ 다시 외우기' : '✓ 외웠음', () => {
+      wb.update(w.id, w.mastered ? { mastered: false, box: 0, due: Date.now() } : { mastered: true });
+      renderWordbook();
+    });
+    btn('🗑', () => { if (confirm(`"${w.word}" 를 단어장에서 뺄까요?`)) { wb.remove(w.id); renderWordbook(); } });
+    li.appendChild(act);
+    ul.appendChild(li);
+  }
+}
+
+async function goToSentence(w) {
+  const [p, sOff] = w.key.split(':').map(Number);
+  if (w.docId !== state.id) {
+    const rec = await store.getRecent(w.docId);
+    if (!rec) { toast(`"${w.doc}" 문서를 다시 열어 주세요 (최근 문서에 없습니다)`, 3000); return; }
+    await openFile(new File([rec.blob], rec.name), true);
+    if (w.docId !== state.id) return;
+  }
+  show('reader');
+  ink.resize();
+  showVerse(findVerse(p, sOff));
+}
+
+/* ---------- 복습 카드 ---------- */
+
+let rvQueue = [], rvPos = 0, rvShown = false, rvDone = { yes: 0, no: 0 };
+
+function startReview() {
+  let list = wb.dueList();
+  if (!list.length) {
+    list = wb.learningList();
+    if (!list.length) { toast(wb.all().length ? '외우는 중인 낱말이 없습니다' : '저장한 낱말이 없습니다'); return; }
+    if (!confirm('오늘 복습할 낱말은 다 했습니다. 외우는 중인 낱말을 미리 복습할까요?')) return;
+  }
+  rvQueue = list.slice(0, 50);
+  rvPos = 0;
+  rvDone = { yes: 0, no: 0 };
+  $('review').hidden = false;
+  showCard();
+}
+
+function showCard() {
+  if (rvPos >= rvQueue.length) {
+    $('review').hidden = true;
+    toast(`복습 끝! 알아요 ${rvDone.yes} · 몰라요 ${rvDone.no}`, 2500);
+    renderWordbook();
+    return;
+  }
+  const w = rvQueue[rvPos];
+  rvShown = false;
+  $('rvCount').textContent = `${rvPos + 1} / ${rvQueue.length}`;
+  $('rvWord').textContent = w.word;
+  sentenceWithMark($('rvSentence'), w);
+  $('rvMeaning').hidden = true;
+  $('rvMeaning').textContent = (w.base && w.base !== w.word ? `(${w.base}) ` : '') + (w.meaning || '뜻이 저장되어 있지 않습니다');
+  $('rvHint').hidden = false;
+}
+
+function revealCard() {
+  rvShown = true;
+  $('rvMeaning').hidden = false;
+  $('rvHint').hidden = true;
+}
+
+function gradeCard(known) {
+  const w = rvQueue[rvPos];
+  if (!w) return;
+  if (!rvShown) { revealCard(); return; }
+  wb.grade(w.id, known);
+  rvDone[known ? 'yes' : 'no']++;
+  // 몰라요 → 이번 복습 끝에 한 번 더
+  if (!known && !rvQueue.slice(rvPos + 1).includes(w)) rvQueue.push(w);
+  rvPos++;
+  showCard();
 }
 
 function speak(word, lang) {
@@ -997,6 +1234,43 @@ function init() {
   $('fnMenu').onclick = openMenu;
   $('fnClose').onclick = () => showFnBar(false);
   $('dictClose').onclick = () => { closeDict(); clearWordHL(); };
+
+  $('fnWords').onclick = openWordbook;
+  $('homeWords').onclick = openWordbook;
+  $('mWords').onclick = () => { $('menu').close(); openWordbook(); };
+  $('wbBack').onclick = closeWordbook;
+  for (const id of ['wbFilter', 'wbScope', 'wbSort']) $(id).onchange = renderWordbook;
+  $('wbSearch').oninput = renderWordbook;
+  $('wbReview').onclick = startReview;
+  $('wbMore').onclick = () => { $('wbMenu').hidden = !$('wbMenu').hidden; };
+  const download = (name, text, type) => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const today = () => new Date().toISOString().slice(0, 10);
+  $('wbExportCsv').onclick = () => { $('wbMenu').hidden = true; download(`단어장-${today()}.csv`, wb.toCSV(), 'text/csv'); };
+  $('wbExportJson').onclick = () => { $('wbMenu').hidden = true; download(`단어장-백업-${today()}.json`, wb.toJSON(), 'application/json'); };
+  $('wbImport').onclick = () => { $('wbMenu').hidden = true; $('wbInput').click(); };
+  $('wbInput').onchange = async e => {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    try { const n = wb.importJSON(await f.text()); toast(`낱말 ${n}개를 가져왔습니다`); renderWordbook(); }
+    catch (err) { toast(err.message || '단어장 파일이 아닙니다'); }
+  };
+  $('wbClearMastered').onclick = () => {
+    $('wbMenu').hidden = true;
+    const n = wb.all().filter(w => w.mastered).length;
+    if (!n) { toast('외운 낱말이 없습니다'); return; }
+    if (confirm(`외운 낱말 ${n}개를 지울까요?`)) { wb.replaceAll(wb.all().filter(w => !w.mastered)); renderWordbook(); }
+  };
+  $('rvCard').onclick = () => { if (!rvShown) revealCard(); };
+  $('rvYes').onclick = () => gradeCard(true);
+  $('rvNo').onclick = () => gradeCard(false);
+  $('rvClose').onclick = () => { $('review').hidden = true; renderWordbook(); };
   $('tbPrev').onclick = prev;
   $('tbNext').onclick = next;
   $('tbDone').onclick = () => setDrawMode(false);
@@ -1032,7 +1306,17 @@ function init() {
         else showFnBar(false);
       }
       else if (e.key === 'd') { showFnBar(true); setDictMode(!state.dictMode); }
+      else if (e.key === 'w') openWordbook();
       else if ((e.ctrlKey || e.metaKey) && e.key === 'z') undoStroke();
+    } else if (state.screen === 'wordbook') {
+      if (!$('review').hidden) {
+        if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); rvShown ? gradeCard(true) : revealCard(); }
+        else if (e.key === '1' || e.key === 'ArrowLeft') gradeCard(false);
+        else if (e.key === '2' || e.key === 'ArrowRight') gradeCard(true);
+        else if (e.key === 'Escape') { $('review').hidden = true; renderWordbook(); }
+      } else if (e.key === 'Escape') {
+        if (!$('dictSheet').hidden) closeDict(); else closeWordbook();
+      }
     } else if (state.screen === 'original') {
       if (e.key === 'Escape' || e.key === 'Enter') closeOriginal();
     }
@@ -1061,4 +1345,4 @@ function init() {
 init();
 
 // 개발·테스트용
-window.hanjeol = { state, settings, openFile, showVerse, showFnBar, setDictMode };
+window.hanjeol = { state, settings, openFile, showVerse, showFnBar, setDictMode, wb, openWordbook };
