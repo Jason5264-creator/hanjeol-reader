@@ -12,6 +12,12 @@
 body[data-theme="gray"]  { --bg: #1c1c1e; --fg: #e6e4de; --panel: #2a2a2e; }
 body[data-theme="navy"]  { --bg: #0b1220; --fg: #dfe6f0; --panel: #16203a; --line: #26324f; }
 body[data-theme="sepia"] { --bg: #1a140d; --fg: #e8d9bf; --panel: #2a2117; --line: #3b2f22; --dim: #9c8a70; }
+/* 직접 고른 색: --bg, --fg 는 app.js 가 넣고, 나머지는 두 색을 섞어 만든다 */
+body[data-theme="custom"] {
+  --panel: color-mix(in srgb, var(--bg) 86%, var(--fg));
+  --line: color-mix(in srgb, var(--bg) 76%, var(--fg));
+  --dim: color-mix(in srgb, var(--fg) 58%, var(--bg));
+}
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font-family: var(--sans); }
@@ -144,6 +150,14 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
 #menu .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
 #menu .row label.jump { margin: 0; }
 #menu .row input[type=number] { width: 6em; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0 8px; }
+.swatches button { width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 2px solid var(--line);
+  display: grid; place-items: center; font-size: 15px; font-weight: 600; }
+.swatches button.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+#menu .row.colors { gap: 6px 16px; }
+#menu .row.colors label { margin: 0; gap: 8px; }
+#menu .row.colors label:last-child { flex: 1 1 100%; }
+#menu input[type=color] { width: 44px; height: 32px; padding: 0; border: 1px solid var(--line); border-radius: 8px; background: none; }
 .ver { color: var(--dim); font-size: .8rem; text-align: right; margin: 8px 0 0; }
 
 /* ---------- 알림 / 로딩 ---------- */
@@ -315,3 +329,8 @@ body:has(#fnbar:not([hidden])) #myVoice { bottom: calc(96px + var(--safe-b)); }
 
 /* 원본 보기: 구절로 읽을 때 건너뛰는 쪽 번호·머리말 */
 #origContent p.skipped { opacity: .4; font-size: .8em; }
+
+/* 떠 있는 조절 줄·사전 창은 배경색과 상관없이 늘 어두운 판이므로, 글자도 늘 밝게 */
+#fnbar, #toolbar, #speechBar, #dictSheet, #myVoice {
+  --fg: #ece8df; --dim: #9a968e; --panel: #2a2a2e; --line: #3a3a40; color: var(--fg);
+}

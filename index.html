@@ -205,8 +205,15 @@
           <option value="gray">짙은 회색</option>
           <option value="navy">짙은 남색</option>
           <option value="sepia">어두운 갈색</option>
+          <option value="custom">직접 고르기</option>
         </select>
       </label>
+      <div id="swatches" class="swatches" aria-label="배경 빨리 고르기"></div>
+      <div class="row colors">
+        <label>배경색 <input type="color" id="sBg"></label>
+        <label>글자색 <input type="color" id="sFg"></label>
+        <label>배경 밝기 <input type="range" id="sBgLight" min="-60" max="60" step="1"></label>
+      </div>
       <label>글꼴
         <select id="sFontFamily">
           <option value="sans">고딕</option>
@@ -268,7 +275,7 @@
         <button type="button" id="mImport">필기 가져오기</button>
         <button type="button" id="mClearInk" class="danger">이 문서 필기 모두 지우기</button>
       </div>
-      <p class="ver">한절 리더 v0.7.1</p>
+      <p class="ver">한절 리더 v0.8</p>
     </form>
   </dialog>
 

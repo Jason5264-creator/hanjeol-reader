@@ -22,7 +22,7 @@ const SAMPLE_TEXT = `한절 리더에 오신 것을 환영합니다.
 필기한 내용은 이 기기에 저장되므로, 같은 문서를 다시 열면 그대로 남아 있습니다. 이제 메뉴에서 다른 문서 열기를 눌러 PDF나 한글 문서를 열어 보세요.`;
 
 const DEFAULTS = {
-  fontScale: 1, theme: 'black', font: 'sans', align: 'center', seg: 'sentence',
+  fontScale: 1, theme: 'black', bgColor: '#101820', fgColor: '#ece8df', bgLight: 0, font: 'sans', align: 'center', seg: 'sentence',
   swipe: 'right-next', penDraws: true, context: false, tool: 'hl-yellow', origZoom: 1, dimPdf: true,
   dict: { koWikt: true, freeDict: true, enWikt: true },
   ttsRate: 1, voice: { ko: '', en: '' }, ttsWordHL: true, micAuto: true, micLang: 'auto', micRecord: false, skipPageNums: true, skipNoteMarks: true, skipNotes: true,
@@ -68,8 +68,42 @@ function show(screen) {
   for (const s of ['home', 'reader', 'original', 'wordbook']) $(s).hidden = s !== screen;
 }
 
+// 빨리 고르기 색: [배경, 글자, 이름]
+const SWATCHES = [
+  ['#000000', '#e9e6df', '검정'], ['#1c1c1e', '#e6e4de', '짙은 회색'], ['#0b1220', '#dfe6f0', '짙은 남색'],
+  ['#1a140d', '#e8d9bf', '어두운 갈색'], ['#0e1a13', '#d9e8dc', '짙은 초록'], ['#1b1020', '#eadcef', '짙은 보라'],
+  ['#3a3f44', '#f1f1ee', '회색'], ['#f4ecd8', '#3b3024', '종이'], ['#ffffff', '#1d1d1f', '흰색'],
+];
+const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const rgbHex = c => '#' + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
+const luminance = h => {
+  const [r, g, b] = hexRgb(h).map(v => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; });
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => { const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m); return (x + 0.05) / (y + 0.05); };
+// 밝기 조절: 양수면 흰색 쪽, 음수면 검정 쪽으로 섞는다 (-60 ~ 60 %)
+function lighten(hex, pct) {
+  const t = Math.abs(pct) / 100, to = pct > 0 ? 255 : 0;
+  return rgbHex(hexRgb(hex).map(v => v + (to - v) * t));
+}
+function customColors() {
+  const bg = lighten(settings.bgColor, settings.bgLight || 0);
+  let fg = settings.fgColor;
+  if (contrast(bg, fg) < 3) fg = luminance(bg) > 0.18 ? '#1d1d1f' : '#ece8df';   // 글자가 안 보이면 자동으로 바꿈
+  return { bg, fg };
+}
+
 function applySettings() {
   document.body.dataset.theme = settings.theme;
+  const bs = document.body.style;
+  if (settings.theme === 'custom') {
+    const { bg, fg } = customColors();
+    bs.setProperty('--bg', bg); bs.setProperty('--fg', fg);
+    document.body.classList.toggle('light-bg', luminance(bg) > 0.18);
+  } else {
+    bs.removeProperty('--bg'); bs.removeProperty('--fg');
+    document.body.classList.remove('light-bg');
+  }
   document.body.dataset.font = settings.font;
   document.body.dataset.align = settings.align;
   document.body.classList.toggle('dim-pdf', settings.dimPdf);
@@ -1567,6 +1601,7 @@ function openMenu() {
   $('menuTitle').textContent = state.name || '설정';
   $('sFont').value = settings.fontScale;
   $('sTheme').value = settings.theme;
+  syncColorInputs();
   $('sFontFamily').value = settings.font;
   $('sAlign').value = settings.align;
   $('sSeg').value = settings.seg;
@@ -1594,10 +1629,43 @@ function openMenu() {
   $('menu').showModal();
 }
 
+function setCustom(ch) {
+  Object.assign(settings, ch, { theme: 'custom' });
+  saveSettings(); applySettings(); syncColorInputs();
+}
+function syncColorInputs() {
+  $('sBg').value = settings.bgColor;
+  $('sFg').value = settings.fgColor;
+  $('sBgLight').value = settings.bgLight || 0;
+  $('sTheme').value = settings.theme;
+  document.querySelectorAll('#swatches button').forEach(b =>
+    b.classList.toggle('sel', settings.theme === 'custom' && b.dataset.bg === settings.bgColor && !settings.bgLight));
+}
+
 function bindMenu() {
   $('menuBtn').onclick = openMenu;
   $('sFont').oninput = e => setFontScale(+e.target.value);
-  $('sTheme').onchange = e => { settings.theme = e.target.value; saveSettings(); applySettings(); };
+  $('sTheme').onchange = e => {
+    const v = e.target.value;
+    if (v !== 'custom') {
+      // 정해진 배경을 고르면 그 색을 '직접 고르기'의 출발점으로도 쓴다
+      const sw = SWATCHES[['black', 'gray', 'navy', 'sepia'].indexOf(v)];
+      if (sw) { settings.bgColor = sw[0]; settings.fgColor = sw[1]; settings.bgLight = 0; }
+    }
+    settings.theme = v; saveSettings(); applySettings(); syncColorInputs();
+  };
+  const sw = $('swatches');
+  for (const [bg, fg, name] of SWATCHES) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.title = name; b.setAttribute('aria-label', name);
+    b.style.background = bg; b.style.color = fg; b.textContent = '가';
+    b.dataset.bg = bg;
+    b.onclick = () => { setCustom({ bgColor: bg, fgColor: fg, bgLight: 0 }); };
+    sw.appendChild(b);
+  }
+  $('sBg').oninput = e => setCustom({ bgColor: e.target.value, bgLight: 0 });
+  $('sFg').oninput = e => setCustom({ fgColor: e.target.value });
+  $('sBgLight').oninput = e => setCustom({ bgLight: +e.target.value });
   $('sFontFamily').onchange = e => { settings.font = e.target.value; saveSettings(); applySettings(); syncInkFrame(); };
   $('sAlign').onchange = e => { settings.align = e.target.value; saveSettings(); applySettings(); syncInkFrame(); };
   $('sSwipe').onchange = e => { settings.swipe = e.target.value; saveSettings(); };
