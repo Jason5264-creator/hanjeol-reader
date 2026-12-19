@@ -263,3 +263,29 @@ body.dict-mode #stage { cursor: help; }
 .rv-actions { display: flex; gap: 12px; }
 .rv-actions button { flex: 1; font-size: 1.15rem; padding: 16px; border-radius: 16px; }
 #rvNo { color: #ff8a80; }
+
+/* ---------- 읽어주기 · 내가 읽기 ---------- */
+#speechHL { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+#speechHL div { position: absolute; border-radius: 4px; }
+#speechHL .tts { background: rgba(79, 195, 247, .35); }
+#speechHL .mic { background: rgba(61, 220, 132, .26); border-radius: 2px; }
+#speechBar {
+  position: absolute; left: 0; right: 0; margin: 0 auto; width: fit-content; max-width: calc(100vw - 16px);
+  top: calc(10px + env(safe-area-inset-top, 0px)); z-index: 7; display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px 6px 14px; background: rgba(30,30,34,.94); border: 1px solid #3a3a40; border-radius: 999px;
+  box-shadow: 0 6px 24px rgba(0,0,0,.5); animation: pop .15s ease-out; font-size: .9rem;
+}
+#speechBar button { background: transparent; border: none; padding: 6px 10px; border-radius: 999px; font-size: 1rem; }
+#speechBar button:active { background: #3a3a42; }
+#sbIcon { font-size: 1.1rem; }
+#sbIcon.live { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+#sbText { color: #cfcbc3; white-space: nowrap; }
+#sbRate { min-width: 3.2em; text-align: center; display: inline-block; font-variant-numeric: tabular-nums; color: #cfcbc3; }
+#sbProg { width: 90px; height: 6px; background: #333; border-radius: 3px; overflow: hidden; }
+#sbProg div { height: 100%; width: 0; background: #3ddc84; transition: width .2s; }
+#heard {
+  position: absolute; left: 0; right: 0; margin: 0 auto; width: fit-content; max-width: 86vw; z-index: 5;
+  top: calc(62px + env(safe-area-inset-top, 0px)); color: var(--dim); font-size: .85rem; text-align: center;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; opacity: .8;
+}

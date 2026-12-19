@@ -4,6 +4,7 @@ import { InkLayer, TOOLS } from './ink.js';
 import * as store from './storage.js';
 import { lookup, cleanWord, wordLang, externalLinks } from './dict.js';
 import * as wb from './wordbook.js';
+import * as sp from './speech.js';
 
 const $ = id => document.getElementById(id);
 
@@ -23,9 +24,11 @@ const DEFAULTS = {
   fontScale: 1, theme: 'black', font: 'sans', align: 'center', seg: 'sentence',
   swipe: 'right-next', penDraws: true, context: false, tool: 'hl-yellow', origZoom: 1, dimPdf: true,
   dict: { koWikt: true, freeDict: true, enWikt: true },
+  ttsRate: 1, voice: { ko: '', en: '' }, ttsWordHL: true, micAuto: true, micLang: 'auto',
 };
 const settings = { ...DEFAULTS, ...store.load('settings', {}) };
 settings.dict = { ...DEFAULTS.dict, ...settings.dict };
+settings.voice = { ...DEFAULTS.voice, ...settings.voice };
 const saveSettings = () => store.save('settings', settings);
 
 const state = {
@@ -59,6 +62,7 @@ function busy(on, text) {
 
 function show(screen) {
   if (screen !== state.screen) closeDict();
+  if (screen !== 'reader' && speech.mode) stopSpeech();
   state.screen = screen;
   for (const s of ['home', 'reader', 'original', 'wordbook']) $(s).hidden = s !== screen;
 }
@@ -154,6 +158,7 @@ function showVerse(i, dir = 0) {
     ink.strokes = state.ink[verseKey(v)] ? [...state.ink[verseKey(v)]] : [];
     syncInkFrame();
     store.save('pos:' + state.id, { p: v.p, s: v.s });
+    onVerseShown();
   };
   clearTimeout(animTimer);
   if (dir) {
@@ -221,6 +226,239 @@ function syncInkFrame() {
   const em = parseFloat($('verse').style.fontSize) || 32;
   ink.setFrame($('verse').getBoundingClientRect(), em);
   ink.redraw();
+  drawSpeechHL();
+}
+
+/* ================= 읽어주기 · 내가 읽기 ================= */
+
+const speech = {
+  mode: null,          // 'tts' 읽어주기 | 'mic' 내가 읽기
+  paused: false,
+  tts: null,
+  listener: null,
+  listening: false,
+  heardFull: '',       // 지금까지 들은 말 (압축)
+  consumed: 0,         // 앞 구절들에 쓰인 만큼
+  autoAdvance: false,  // 다음 구절로 넘어간 것이 자동인지
+  pending: false,
+  hl: null,            // { start, end, cls }
+};
+
+// 구절 글자 위치 [start, end) → Range (밑줄 span 때문에 글자 조각이 여러 개일 수 있음)
+function rangeFor(el, start, end) {
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  let pos = 0, node, r = document.createRange(), started = false;
+  while ((node = walker.nextNode())) {
+    const len = node.nodeValue.length;
+    if (!started && start <= pos + len) { r.setStart(node, Math.max(0, start - pos)); started = true; }
+    if (started && end <= pos + len) { r.setEnd(node, Math.max(0, end - pos)); return r; }
+    pos += len;
+  }
+  if (started && node === null) { r.setEndAfter(el.lastChild || el); return r; }
+  return null;
+}
+
+function setSpeechHL(start, end, cls) {
+  speech.hl = start < end ? { start, end, cls } : null;
+  drawSpeechHL();
+}
+
+function drawSpeechHL() {
+  const box = $('speechHL');
+  box.innerHTML = '';
+  if (!speech.hl || state.screen !== 'reader') return;
+  const r = rangeFor($('verse'), speech.hl.start, speech.hl.end);
+  if (!r) return;
+  const o = $('stage').getBoundingClientRect();
+  for (const q of r.getClientRects()) {
+    if (q.width < 1) continue;
+    const d = document.createElement('div');
+    d.className = speech.hl.cls;
+    Object.assign(d.style, { left: (q.left - o.left - 2) + 'px', top: (q.top - o.top) + 'px', width: (q.width + 4) + 'px', height: q.height + 'px' });
+    box.appendChild(d);
+  }
+}
+
+function updateSpeechBar(progress) {
+  const bar = $('speechBar');
+  bar.hidden = !speech.mode;
+  $('fnTts').classList.toggle('on', speech.mode === 'tts');
+  $('fnMic').classList.toggle('on', speech.mode === 'mic');
+  $('heard').hidden = speech.mode !== 'mic' || !$('heard').textContent;
+  if (!speech.mode) return;
+  const tts = speech.mode === 'tts';
+  $('sbIcon').textContent = tts ? '🔊' : '🎤';
+  $('sbIcon').classList.toggle('live', tts ? !speech.paused : speech.listening);
+  $('sbText').textContent = tts ? (speech.paused ? '멈춤' : '읽어 주는 중') : (speech.listening ? '듣는 중' : '마이크 연결 중…');
+  $('sbPlay').hidden = !tts;
+  $('sbPlay').textContent = speech.paused ? '▶' : '⏸';
+  $('sbPlay').setAttribute('aria-label', speech.paused ? '계속 읽기' : '멈춤');
+  $('sbRateBox').hidden = !tts;
+  $('sbRate').textContent = settings.ttsRate.toFixed(1) + '×';
+  $('sbProg').hidden = tts;
+  if (progress != null) $('sbProg').firstChild.style.width = Math.round(progress * 100) + '%';
+}
+
+function stopSpeech() {
+  speech.tts?.cancel();
+  speech.tts = null;
+  speech.listener?.stop();
+  speech.listener = null;
+  speech.mode = null;
+  speech.paused = false;
+  speech.listening = false;
+  speech.pending = false;
+  clearTimeout(speech.advTimer);
+  setSpeechHL(0, 0);
+  $('heard').textContent = '';
+  sp.keepAwake(false);
+  updateSpeechBar();
+}
+
+/* ----- 읽어주기 ----- */
+
+function startTts() {
+  if (!sp.ttsSupported) { toast('이 브라우저는 읽어주기를 지원하지 않습니다', 3000); return; }
+  if (speech.mode) stopSpeech();
+  speech.mode = 'tts';
+  speech.paused = false;
+  sp.keepAwake(true);
+  updateSpeechBar();
+  speakCurrent();
+}
+
+function speakCurrent() {
+  const v = state.verses[state.idx];
+  if (!v || speech.mode !== 'tts') return;
+  setSpeechHL(0, 0);
+  const myIdx = state.idx;
+  const lang = sp.verseLang(v.text);
+  speech.tts?.cancel();
+  speech.tts = sp.speakVerse(v.text, {
+    lang,
+    rate: settings.ttsRate,
+    voiceURI: settings.voice[lang],
+    onWord: (a, b) => { if (state.idx === myIdx && settings.ttsWordHL && speech.mode === 'tts') setSpeechHL(a, b, 'tts'); },
+    onEnd: ok => {
+      if (!ok || speech.mode !== 'tts' || speech.paused || state.idx !== myIdx) return;
+      setSpeechHL(0, 0);
+      if (state.idx >= state.verses.length - 1) { stopSpeech(); toast('끝까지 읽었습니다'); return; }
+      speech.autoAdvance = true;
+      showVerse(state.idx + 1, 1);
+    },
+  });
+}
+
+function toggleTtsPause() {
+  if (speech.mode !== 'tts') return;
+  speech.paused = !speech.paused;
+  if (speech.paused) { speech.tts?.cancel(); setSpeechHL(0, 0); }
+  else speakCurrent();
+  updateSpeechBar();
+}
+
+function changeRate(d) {
+  settings.ttsRate = Math.round(Math.max(0.5, Math.min(2, settings.ttsRate + d)) * 10) / 10;
+  saveSettings();
+  updateSpeechBar();
+  if (speech.mode === 'tts' && !speech.paused) speakCurrent();
+}
+
+/* ----- 내가 읽기 ----- */
+
+function micLang() {
+  const v = state.verses[state.idx];
+  return settings.micLang === 'auto' ? sp.verseLang(v?.text || '') : settings.micLang;
+}
+
+function startMic() {
+  if (!sp.sttSupported) {
+    toast('이 브라우저는 음성 인식을 지원하지 않습니다. 크롬·사파리·삼성 인터넷 최신 버전에서 써 주세요.', 4000);
+    return;
+  }
+  if (speech.mode) stopSpeech();
+  speech.mode = 'mic';
+  speech.heardFull = '';
+  speech.consumed = 0;
+  speech.pending = false;
+  speech.listener = new sp.Listener({
+    onText: (full, raw) => {
+      speech.heardFull = full;
+      $('heard').textContent = raw ? '들은 말: ' + raw : '';
+      $('heard').hidden = !raw;
+      checkMic();
+    },
+    onState: st => { speech.listening = st === 'listening'; updateSpeechBar(); },
+    onError: msg => { toast(msg, 4000); if (!speech.listener?.active) stopSpeech(); },
+  });
+  speech.listener.start(micLang());
+  sp.keepAwake(true);
+  setSpeechHL(0, 0);
+  updateSpeechBar(0);
+  toast('구절을 소리 내어 읽어 보세요', 1600);
+}
+
+function checkMic() {
+  const v = state.verses[state.idx];
+  if (!v || speech.mode !== 'mic' || speech.pending) return;
+  const { s: V, map } = sp.compress(v.text);
+  const R = speech.heardFull.slice(speech.consumed);
+  if (!R) { setSpeechHL(0, 0); updateSpeechBar(0); return; }
+  const a = sp.alignProgress(V, R);
+  const done = sp.verseComplete(V, a);
+  const j = done ? V.length : a.j;
+  setSpeechHL(0, j ? map[j - 1] + 1 : 0, 'mic');
+  updateSpeechBar(V.length ? j / V.length : 1);
+  if (!done) return;
+  if (!settings.micAuto) return;
+  speech.pending = true;
+  speech.consumed += a.i;
+  if (state.idx >= state.verses.length - 1) {
+    setTimeout(() => { stopSpeech(); toast('끝까지 읽었습니다 👏', 2500); }, 500);
+    return;
+  }
+  clearTimeout(speech.advTimer);
+  speech.advTimer = setTimeout(() => {
+    speech.autoAdvance = true;
+    speech.pending = false;
+    showVerse(state.idx + 1, 1);
+  }, 450);
+}
+
+// 구절이 바뀔 때마다 (자동 넘김이든 손으로 넘겼든)
+function onVerseShown() {
+  if (!speech.mode) return;
+  const auto = speech.autoAdvance;
+  speech.autoAdvance = false;
+  if (speech.mode === 'tts') {
+    if (!speech.paused) speakCurrent();
+    return;
+  }
+  // 내가 읽기: 손으로 넘겼으면 지금까지 들은 말은 버림, 자동이면 남은 말을 다음 구절에
+  clearTimeout(speech.advTimer);
+  speech.pending = false;
+  if (!auto) speech.consumed = speech.heardFull.length;
+  speech.listener?.setLang(micLang());
+  setSpeechHL(0, 0);
+  updateSpeechBar(0);
+  checkMic();
+}
+
+function fillVoiceSelects() {
+  for (const [id, lang] of [['sVoiceKo', 'ko'], ['sVoiceEn', 'en']]) {
+    const sel = $(id);
+    sel.innerHTML = '';
+    const def = el('option', null, '기본');
+    def.value = '';
+    sel.appendChild(def);
+    for (const v of sp.voicesFor(lang)) {
+      const o = el('option', null, v.name + (v.localService ? '' : ' (온라인)'));
+      o.value = v.voiceURI;
+      sel.appendChild(o);
+    }
+    sel.value = settings.voice[lang] || '';
+    sel.disabled = !sp.ttsSupported;
+  }
 }
 
 function next() {
@@ -1109,6 +1347,11 @@ function openMenu() {
   $('sSeg').value = settings.seg;
   $('sSwipe').value = settings.swipe;
   $('sPen').checked = settings.penDraws;
+  $('sRate').value = settings.ttsRate;
+  $('sWordHL').checked = settings.ttsWordHL;
+  $('sMicLang').value = settings.micLang;
+  $('sMicAuto').checked = settings.micAuto;
+  fillVoiceSelects();
   $('sDictKo').checked = settings.dict.koWikt;
   $('sDictFree').checked = settings.dict.freeDict;
   $('sDictEn').checked = settings.dict.enWikt;
@@ -1126,6 +1369,13 @@ function bindMenu() {
   $('sAlign').onchange = e => { settings.align = e.target.value; saveSettings(); applySettings(); syncInkFrame(); };
   $('sSwipe').onchange = e => { settings.swipe = e.target.value; saveSettings(); };
   $('sPen').onchange = e => { settings.penDraws = e.target.checked; saveSettings(); };
+  $('sRate').oninput = e => { settings.ttsRate = +e.target.value; saveSettings(); updateSpeechBar(); };
+  $('sRate').onchange = () => { if (speech.mode === 'tts' && !speech.paused) speakCurrent(); };
+  $('sVoiceKo').onchange = e => { settings.voice.ko = e.target.value; saveSettings(); };
+  $('sVoiceEn').onchange = e => { settings.voice.en = e.target.value; saveSettings(); };
+  $('sWordHL').onchange = e => { settings.ttsWordHL = e.target.checked; saveSettings(); if (!e.target.checked && speech.hl?.cls === 'tts') setSpeechHL(0, 0); };
+  $('sMicLang').onchange = e => { settings.micLang = e.target.value; saveSettings(); speech.listener?.setLang(micLang()); };
+  $('sMicAuto').onchange = e => { settings.micAuto = e.target.checked; saveSettings(); };
   for (const [id, k] of [['sDictKo', 'koWikt'], ['sDictFree', 'freeDict'], ['sDictEn', 'enWikt']]) {
     $(id).onchange = e => { settings.dict[k] = e.target.checked; saveSettings(); };
   }
@@ -1236,6 +1486,14 @@ function init() {
   $('dictClose').onclick = () => { closeDict(); clearWordHL(); };
 
   $('fnWords').onclick = openWordbook;
+  $('fnTts').onclick = () => (speech.mode === 'tts' ? stopSpeech() : startTts());
+  $('fnMic').onclick = () => (speech.mode === 'mic' ? stopSpeech() : startMic());
+  $('sbPlay').onclick = toggleTtsPause;
+  $('sbSlower').onclick = () => changeRate(-0.1);
+  $('sbFaster').onclick = () => changeRate(0.1);
+  $('sbSkip').onclick = () => next();
+  $('sbStop').onclick = stopSpeech;
+  sp.onVoicesReady(() => { if ($('menu').open) fillVoiceSelects(); });
   $('homeWords').onclick = openWordbook;
   $('mWords').onclick = () => { $('menu').close(); openWordbook(); };
   $('wbBack').onclick = closeWordbook;
@@ -1301,12 +1559,15 @@ function init() {
       else if (e.key === '-') setFontScale(settings.fontScale / 1.1);
       else if (e.key === 'Escape') {
         if (!$('dictSheet').hidden) { closeDict(); clearWordHL(); }
+        else if (speech.mode) stopSpeech();
         else if (state.dictMode) setDictMode(false);
         else if (state.drawMode) setDrawMode(false);
         else showFnBar(false);
       }
       else if (e.key === 'd') { showFnBar(true); setDictMode(!state.dictMode); }
       else if (e.key === 'w') openWordbook();
+      else if (e.key === 's') (speech.mode === 'tts' ? toggleTtsPause() : startTts());
+      else if (e.key === 'm') (speech.mode === 'mic' ? stopSpeech() : startMic());
       else if ((e.ctrlKey || e.metaKey) && e.key === 'z') undoStroke();
     } else if (state.screen === 'wordbook') {
       if (!$('review').hidden) {
@@ -1345,4 +1606,4 @@ function init() {
 init();
 
 // 개발·테스트용
-window.hanjeol = { state, settings, openFile, showVerse, showFnBar, setDictMode, wb, openWordbook };
+window.hanjeol = { state, settings, openFile, showVerse, showFnBar, setDictMode, wb, openWordbook, speech };
