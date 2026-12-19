@@ -186,6 +186,12 @@
         <button type="button" data-f="deco">✨ 표시</button>
         <button type="button" id="marksCopy" title="목록을 글로 복사">📋 목록 복사</button>
       </div>
+      <div class="row marks-export">
+        <span>💾 파일로 저장</span>
+        <button type="button" data-x="txt" title="메모장 등에서 여는 글 파일">글 .txt</button>
+        <button type="button" data-x="csv" title="엑셀·구글 시트에서 여는 표 파일">표 .csv</button>
+        <button type="button" data-x="html" title="색·아이콘까지 보이는 웹 문서 (인쇄·PDF 저장 가능)">웹 문서 .html</button>
+      </div>
       <ul id="marksList"></ul>
       <p id="marksEmpty" class="empty" hidden>아직 없습니다. 기능키 줄의 🔖 책갈피나 📝 포스트잇을 눌러 보세요.</p>
     </form>
@@ -359,7 +365,7 @@
         <button type="button" id="mImport">필기 가져오기</button>
         <button type="button" id="mClearInk" class="danger">이 문서 필기 모두 지우기</button>
       </div>
-      <p class="ver">한절 리더 v0.11</p>
+      <p class="ver">한절 리더 v0.11.1</p>
     </form>
   </dialog>
 

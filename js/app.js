@@ -2065,15 +2065,107 @@ async function shareVerse() {
     : '보내지 못했습니다', 3000);
 }
 
-function copyMarksList() {
+/* ---------- 모아보기 목록: 복사 · 파일로 저장 ---------- */
+
+const COLOR_NAMES = {
+  '#ffe14d': '노랑', '#ff6b6b': '빨강', '#4fc3f7': '파랑', '#69db7c': '초록', '#f783ac': '분홍', '#b197fc': '보라',
+  '#ffe873': '노랑', '#ffb3c7': '분홍', '#b8f0a8': '연두', '#a8d8ff': '하늘', '#ffd19a': '주황',
+};
+const lineName = l => (DECO_LINES.find(x => x[0] === l) || [l, l])[1];
+const colorName = c => COLOR_NAMES[c] || c || '';
+
+// 지금 고른 칸(모두·책갈피·포스트잇·표시)에 보이는 항목
+function exportEntries() {
+  return markEntries().filter(e => marksFilter === 'all' || (marksFilter === 'mark' ? e.mark : marksFilter === 'deco' ? e.deco : e.note));
+}
+
+function decoWords(d) {
+  if (!d) return '';
+  const w = [];
+  if (d.line) w.push(`${lineName(d.line)}(${colorName(d.lineColor)})`);
+  if (d.color) w.push(`색칠(${colorName(d.color)})`);
+  if (d.icon) w.push(d.icon);
+  return w.join(' · ');
+}
+
+function marksAsText(list) {
   const name = docTitle();
-  const lines = markEntries().map(e => {
+  const head = `${name || '한절 리더'} — 책갈피 · 포스트잇 · 표시 (${new Date().toLocaleDateString('ko-KR')})`;
+  const items = list.map(e => {
     let t = `${e.mark ? '🔖 ' : ''}${e.deco?.icon ? e.deco.icon + ' ' : ''}${e.i + 1}. ${state.verses[e.i].text}`;
+    if (e.deco) t += `\n   ✨ ${decoWords(e.deco)}`;
     if (e.note) t += `\n   📝 ${e.note.text.replace(/\n/g, '\n      ')}`;
     return t;
   });
-  if (!lines.length) { toast('목록이 비어 있습니다'); return; }
-  copyText((name ? `${name}\n\n` : '') + lines.join('\n\n')).then(ok => toast(ok ? '목록을 복사했습니다' : '복사하지 못했습니다'));
+  return head + '\n\n' + items.join('\n\n') + '\n';
+}
+
+function marksAsCSV(list) {
+  const q = v => {
+    v = String(v ?? '');
+    return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+  };
+  const rows = [['구절 번호', '구절', '책갈피', '포스트잇', '포스트잇 색', '줄', '줄 색', '색칠', '아이콘', '문서']];
+  for (const e of list) {
+    const d = e.deco || {};
+    rows.push([e.i + 1, state.verses[e.i].text, e.mark ? 'O' : '', e.note?.text || '', e.note ? colorName(e.note.color) : '',
+      d.line ? lineName(d.line) : '', d.line ? colorName(d.lineColor) : '', d.color ? colorName(d.color) : '', d.icon || '', state.name]);
+  }
+  return '\ufeff' + rows.map(r => r.map(q).join(',')).join('\r\n') + '\r\n';   // BOM: 엑셀에서 한글이 안 깨지게
+}
+
+function marksAsHTML(list) {
+  const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const title = `${docTitle() || '한절 리더'} — 책갈피 · 포스트잇 · 표시`;
+  const items = list.map(e => {
+    const d = e.deco || {};
+    const st = [];
+    if (d.line) st.push(`text-decoration:underline ${d.line} ${d.lineColor}`, 'text-decoration-thickness:2px', 'text-underline-offset:.25em');
+    if (d.color) st.push(`background:${hex2rgba(d.color, .35)}`);
+    return `<li><div class="n">${e.mark ? '🔖 ' : ''}${d.icon ? esc(d.icon) + ' ' : ''}${e.i + 1}</div>
+<div class="v"><span style="${st.join(';')}">${esc(state.verses[e.i].text)}</span></div>
+${e.note ? `<div class="note" style="background:${esc(e.note.color)}">📝 ${esc(e.note.text)}</div>` : ''}</li>`;
+  }).join('\n');
+  return `<!DOCTYPE html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${esc(title)}</title>
+<style>
+body{font-family:-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;max-width:46em;margin:2em auto;padding:0 1em;color:#222;line-height:1.7}
+h1{font-size:1.3em}.date{color:#888;font-size:.9em}ul{list-style:none;padding:0}
+li{border-bottom:1px solid #ddd;padding:.9em 0;word-break:keep-all}.n{color:#888;font-size:.85em}
+.v{font-size:1.1em}.note{display:inline-block;margin-top:.5em;padding:.4em .7em;border-radius:3px 3px 3px 10px;white-space:pre-wrap;color:#2b2410;box-shadow:0 2px 6px rgba(0,0,0,.15)}
+</style></head><body>
+<h1>${esc(title)}</h1><p class="date">${esc(state.name)} · ${new Date().toLocaleDateString('ko-KR')} · ${list.length}개 · 한절 리더에서 내보냄</p>
+<ul>
+${items}
+</ul></body></html>
+`;
+}
+
+function saveFile(name, text, type) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+function exportMarks(kind) {
+  const list = exportEntries();
+  if (!list.length) { toast('저장할 항목이 없습니다'); return; }
+  const base = `${(docTitle() || '한절 리더').replace(/[\\/:*?"<>|]/g, '_')} 모아보기`;
+  if (kind === 'csv') saveFile(base + '.csv', marksAsCSV(list), 'text/csv;charset=utf-8');
+  else if (kind === 'html') saveFile(base + '.html', marksAsHTML(list), 'text/html;charset=utf-8');
+  else saveFile(base + '.txt', marksAsText(list), 'text/plain;charset=utf-8');
+  toast(`${list.length}개를 파일로 저장했습니다`);
+}
+
+function copyMarksList() {
+  const list = exportEntries();
+  if (!list.length) { toast('목록이 비어 있습니다'); return; }
+  copyText(marksAsText(list)).then(ok => toast(ok ? '목록을 복사했습니다' : '복사하지 못했습니다'));
 }
 
 function bindMarks() {
@@ -2100,6 +2192,7 @@ function bindMarks() {
   $('noteDel').onclick = deleteNote;
   document.querySelectorAll('.marks-filter [data-f]').forEach(b => { b.onclick = () => { marksFilter = b.dataset.f; renderMarks(); }; });
   $('marksCopy').onclick = copyMarksList;
+  document.querySelectorAll('.marks-export [data-x]').forEach(b => { b.onclick = () => exportMarks(b.dataset.x); });
 }
 
 /* ---------- 줄 · 색깔 · 아이콘 표시 ---------- */
