@@ -34,8 +34,8 @@ switch with **🌐 한국어 / English** on the home screen or ⚙ Settings → 
 | Tap the left edge · swipe right from it | Previous verse (a faint `(` curve shows while pressing) |
 | Tap (middle) | Next verse |
 | Double tap | Original view (shows the current sentence). Tap a sentence there → read from that verse |
-| Swipe right / down | Next verse |
-| Swipe left / up | Previous verse (long text scrolls first; swipe again at the end to move on) |
+| Swipe left / down | Next verse (like turning a page) |
+| Swipe right / up | Previous verse (long text scrolls first; swipe again at the end to move on) |
 | Pinch | Text bigger / smaller (also in the original view) |
 | Long press (~0.5 s) | Ink tools appear; keep moving without lifting to draw |
 | `⋯` bottom right | Function bar: 🔊 Read aloud · 🎤 I read · 🎙 Record · 📖 Dictionary · 🔖 Bookmark · 📝 Sticky note · ✨ Marks · 📑 Collected · 📋 Copy · 📤 Share · 🖍 Ink · 📜 Full screen · 📄 Original · A−/A+ · 🗂 Wordbook · ⚙ Settings · ⏏ Exit |

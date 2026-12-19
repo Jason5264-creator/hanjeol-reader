@@ -574,3 +574,13 @@ body.flow-on #figRefs { display: none !important; }
 .edge-hint.on { opacity: .28; transition: opacity .08s ease; }
 .edge-hint.go { opacity: .45; transition: opacity .08s ease; }
 body.flow-on .edge-hint { display: none; }
+
+/* 새 버전 알림 띠 */
+#updBanner {
+  position: fixed; left: 50%; transform: translateX(-50%); top: calc(10px + env(safe-area-inset-top, 0px)); z-index: 60;
+  display: flex; align-items: center; gap: 2px; max-width: 94vw;
+  background: #2a5bd7; border: 1px solid #4d8dff; border-radius: 999px; box-shadow: 0 4px 16px rgba(0,0,0,.45);
+}
+#updBanner[hidden] { display: none; }
+#updBanner button { background: none; border: none; color: #fff; font-size: .9rem; padding: 9px 6px 9px 16px; white-space: nowrap; }
+#updBanner #updClose { padding: 9px 14px 9px 8px; opacity: .8; }

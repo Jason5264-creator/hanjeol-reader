@@ -47,8 +47,8 @@
           <tr><th>톡톡</th><td>원본 문서 보기 (원본에서 문장을 톡 → 그 구절부터 읽기)</td></tr>
           <tr><th>📜 화면가득</th><td>문서 전체를 화면 가득 이어서 보고 위아래로 밀어 읽기 (톡톡 → 그 구절부터 한절 보기, 길게 누르기·펜 → 필기)</td></tr>
           <tr><th>오른쪽 아래 ⋯</th><td>기능키 줄(읽어주기 · 사전 · 책갈피 · 포스트잇 · 표시 · 필기 · 원본 · 설정 · 나가기 …) 보이기·숨기기</td></tr>
-          <tr><th>오른쪽·아래로 밀기</th><td>다음 구절</td></tr>
-          <tr><th>왼쪽·위로 밀기</th><td>이전 구절 <small>(글이 길면 위아래로 밀어 스크롤하고, 끝에서 한 번 더 밀면 넘어감)</small></td></tr>
+          <tr><th>왼쪽·아래로 밀기</th><td>다음 구절 (책장 넘기듯)</td></tr>
+          <tr><th>오른쪽·위로 밀기</th><td>이전 구절 <small>(글이 길면 위아래로 밀어 스크롤하고, 끝에서 한 번 더 밀면 넘어감)</small></td></tr>
           <tr><th>두 손가락 벌리기·오므리기</th><td>글자 확대·축소</td></tr>
           <tr><th>길게 누르기</th><td>형광펜·색연필·볼펜·만년필·지우개 도구가 나타남 → 그대로 움직이면 칠해짐 (아래 줄에서 굵기·투명도·선 모양(자유·실선·점선·두줄)·지우개 크기 조절)</td></tr>
           <tr><th>내 맘대로</th><td>⋯ 설정 → <b>손가락 동작</b>에서 톡·톡톡·네 방향 밀기·길게 누르기에 할 일을 고를 수 있음</td></tr>
@@ -70,8 +70,8 @@
           <tr><th>Double tap</th><td>Show the original document (tap a sentence there → read from that verse)</td></tr>
           <tr><th>📜 Full screen</th><td>See the whole document as one long page and scroll up and down (double tap → back to one verse at a time; long press or pen → write)</td></tr>
           <tr><th>⋯ bottom right</th><td>Show or hide the function bar (read aloud · dictionary · bookmark · sticky note · marks · ink · original · settings · exit …)</td></tr>
-          <tr><th>Swipe right / down</th><td>Next verse</td></tr>
-          <tr><th>Swipe left / up</th><td>Previous verse <small>(long text scrolls first; swipe again at the end to move on)</small></td></tr>
+          <tr><th>Swipe left / down</th><td>Next verse (like turning a page)</td></tr>
+          <tr><th>Swipe right / up</th><td>Previous verse <small>(long text scrolls first; swipe again at the end to move on)</small></td></tr>
           <tr><th>Pinch</th><td>Text bigger / smaller</td></tr>
           <tr><th>Long press</th><td>Highlighter, colored pencil, ballpoint, fountain pen and eraser appear → keep moving to draw (adjust width, opacity, line style (free · solid · dashed · double) and eraser size on the bar)</td></tr>
           <tr><th>Your way</th><td>⋯ Settings → <b>Gestures</b>: choose what tap, double tap, the four swipes and long press do</td></tr>
@@ -549,6 +549,7 @@
     <iframe id="helpFrame" title="도움말"></iframe>
   </dialog>
 
+  <div id="updBanner" hidden><button type="button" id="updText"></button><button type="button" id="updClose" aria-label="닫기">✕</button></div>
   <div id="toast" role="status"></div>
   <div id="busy" hidden><div class="spinner"></div><p id="busyText">문서를 여는 중…</p></div>
   <input type="file" id="photoInput" accept="image/*" hidden>

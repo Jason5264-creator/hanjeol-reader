@@ -511,7 +511,7 @@ export const EN = {
   "버전을 확인하지 못했습니다": "Could not check the version",
   "최신 버전입니다 (v{0})": "You have the latest version (v{0})",
   "업데이트 중…": "Updating…",
-  "새 버전 v{0}이 있습니다 — ⚙ 설정 맨 위에서 업데이트": "Version v{0} is available — update at the top of ⚙ Settings",
+  "새 버전 v{0} — 눌러서 업데이트": "New version v{0} — tap to update",
   "기능키를 고르면 기능키 줄 닫기": "Close the function bar after choosing a function",
   "📖 사전 켜짐 ✕": "📖 Dictionary on ✕",
 };

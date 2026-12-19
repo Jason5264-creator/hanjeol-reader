@@ -41,12 +41,12 @@ Rest a finger or a pen on the screen for a moment and the highlighter and colore
 
 Your ink is saved on this device, so it is still there when you open the same document again. Now choose Open another document in the menu and try a PDF, Word or HWP file.`;
 
-const APP_VERSION = '0.18.1';   // sw.js 의 VERSION 과 같이 바꾼다
+const APP_VERSION = '0.18.2';   // sw.js 의 VERSION 과 같이 바꾼다
 
 const DEFAULTS = {
   fontScale: 1, theme: 'black', bgColor: '#101820', fgColor: '#ece8df', bgLight: 0,
   photo: false, photoOpacity: 25, photoBlur: 0, photoFit: 'cover', photoSize: 45, font: 'sans', align: 'center', seg: 'sentence',
-  gestures: { tap: 'next', double: 'original', left: 'prev', right: 'next', up: 'prev', down: 'next', long: 'draw' },
+  gestures: { tap: 'next', double: 'original', left: 'next', right: 'prev', up: 'prev', down: 'next', long: 'draw' },
   penDraws: true, context: false, fnAutoHide: true, edgeNav: true, tool: 'hl-yellow', origZoom: 1,
   flowScale: 1, flowFull: true,   // 화면가득 보기: 글자 크기 · 전체 화면
   ink: {},   // 필기 도구 굵기·투명도·선 모양 (ink.js DEFAULT_OPTS 위에 덮어씀) dimPdf: true,
@@ -60,6 +60,12 @@ settings.voice = { ...DEFAULTS.voice, ...settings.voice };
 if (!settings.gestures && settings.swipe === 'left-next') settings.gestures = { left: 'next', right: 'prev' };  // 예전 '밀기 방향' 설정 옮기기
 settings.gestures = { ...DEFAULTS.gestures, ...settings.gestures };
 delete settings.swipe;
+// v0.18.2: 가로 밀기 기본값을 책장 넘기듯(왼쪽으로 밀기 = 다음)으로 바꿈. 예전 기본값 그대로인 사람만 옮긴다
+if (!settings.gestBook) {
+  if (settings.gestures.left === 'prev' && settings.gestures.right === 'next') Object.assign(settings.gestures, { left: 'next', right: 'prev' });
+  settings.gestBook = true;
+  store.save('settings', settings);
+}
 const saveSettings = () => store.save('settings', settings);
 
 const state = {
@@ -3873,8 +3879,21 @@ function init() {
   }
   syncVersionRow();
   $('mUpdate').onclick = () => (newVersion ? updateApp() : checkUpdate(true));
-  // 시작할 때 한 번 새 버전이 있는지 보고 알려 준다
-  setTimeout(async () => { if (await checkUpdate(false)) toast(tl('새 버전 v{0}이 있습니다 — ⚙ 설정 맨 위에서 업데이트', [newVersion]), 4000); }, 2500);
+  // 새 버전이 있는지 본다: 시작할 때, 그리고 홈 화면 앱을 다시 볼 때마다(앱이 닫히지 않고 남아 있으면
+  // 다시 불러오지 않아 예전 버전이 계속 뜨므로). 있으면 위쪽에 '눌러서 업데이트' 띠를 띄운다
+  let lastCheck = 0;
+  const lookForUpdate = async () => {
+    if (Date.now() - lastCheck < 60000) return;
+    lastCheck = Date.now();
+    if (await checkUpdate(false)) {
+      $('updText').textContent = tl('새 버전 v{0} — 눌러서 업데이트', [newVersion]);
+      $('updBanner').hidden = false;
+    }
+  };
+  setTimeout(lookForUpdate, 2500);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') lookForUpdate(); });
+  $('updText').onclick = () => { $('updBanner').hidden = true; updateApp(); };
+  $('updClose').onclick = () => { $('updBanner').hidden = true; };
 }
 
 init();
