@@ -1,4 +1,4 @@
-import { parseFile, textToParagraphs, renderPdfPage, pdfPageSize, pdfRangeRects, pdfHit } from './parsers.js';
+import { parseFile, loadJSZip, textToParagraphs, renderPdfPage, pdfPageSize, pdfRangeRects, pdfHit } from './parsers.js';
 import { segmentDocument, isSkippedPara } from './segment.js';
 import { InkLayer, TOOLS } from './ink.js';
 import * as store from './storage.js';
@@ -94,7 +94,7 @@ function syncBackGuard() {
 }
 
 function backStep() {
-  for (const d of ['menu', 'noteDialog', 'marksDialog', 'decoDialog', 'inkDialog']) if ($(d).open) { $(d).close(); return; }
+  for (const d of ['menu', 'noteDialog', 'marksDialog', 'decoDialog', 'inkDialog', 'recDialog']) if ($(d).open) { $(d).close(); return; }
   if (!$('dictSheet').hidden || state.dictMode) { setDictMode(false); closeDict(); clearWordHL(); return; }
   if (state.drawMode) { setDrawMode(false); return; }
   if (state.screen === 'original') { closeOriginal(); return; }
@@ -2700,6 +2700,146 @@ function bindInkFile() {
   };
 }
 
+/* ================= 녹음 파일: 내보내기 · 불러오기 ================= */
+// 묶음(.zip): hanjeol-recordings.json + 문서 폴더/구절 소리 파일
+// json: { app: 'hanjeol-reader', type: 'recordings', version: 1,
+//   docs: [{ id, name, items: [{ key, num, text, file, mime, duration, time }] }] }
+const REC_MANIFEST = 'hanjeol-recordings.json';
+const safeName = (t, n = 40) => String(t || '').replace(/[\\/:*?"<>|\n\r\t]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, n).replace(/[\s.]+$/, '');
+const fmtSize = b => (b < 1048576 ? `${Math.max(1, Math.round(b / 1024))}KB` : `${(b / 1048576).toFixed(1)}MB`);
+
+async function openRecFile() {
+  const [mine, all] = await Promise.all([store.allRecordings(state.id).catch(() => []), store.allRecordings().catch(() => [])]);
+  const others = new Set(all.filter(r => r.docId !== state.id).map(r => r.docId)).size;
+  const bytes = all.reduce((n, r) => n + (r.blob?.size || 0), 0);
+  $('recSummary').textContent = `이 문서: 녹음한 구절 ${mine.length}개` + (others ? ` · 다른 문서 ${others}개에도 녹음이 있습니다` : '') + (all.length ? ` (모두 ${fmtSize(bytes)})` : '');
+  $('recExportDoc').disabled = !mine.length;
+  $('recExportAll').disabled = !all.length;
+  if (!$('recDialog').open) $('recDialog').showModal();
+}
+
+async function exportRecordings(onlyThis) {
+  const recs = await store.allRecordings(onlyThis ? state.id : undefined).catch(() => []);
+  if (!recs.length) { toast('저장할 녹음이 없습니다'); return; }
+  toast('녹음을 묶는 중…', 10000);
+  const JSZip = await loadJSZip();
+  const zip = new JSZip();
+  const docs = new Map();
+  const used = new Set();
+  for (const r of recs.sort((a, b) => (a.idx ?? 0) - (b.idx ?? 0))) {
+    if (!docs.has(r.docId)) {
+      let folder = safeName((r.doc || '문서').replace(/\.[^.]+$/, ''), 60) || '문서';
+      while (used.has(folder)) folder += '_';
+      used.add(folder);
+      docs.set(r.docId, { id: r.docId, name: r.doc || '', folder, items: [] });
+    }
+    const d = docs.get(r.docId);
+    // 지금 문서면 구절 번호·글을 지금 상태로
+    const i = r.docId === state.id ? verseIndexOf(r.key) : -1;
+    const num = i >= 0 ? i + 1 : (r.idx ?? 0) + 1;
+    const text = i >= 0 ? state.verses[i].text : (r.text || '');
+    let file = `${d.folder}/${String(num).padStart(4, '0')} ${safeName(text, 30)}`.trim();
+    const ext = '.' + fileExt(r.mime || r.blob?.type || '');
+    let f = file + ext, n = 2;
+    while (zip.file(f)) f = `${file} (${n++})${ext}`;
+    zip.file(f, r.blob);
+    d.items.push({ key: r.key, num, text, file: f, mime: r.mime || r.blob?.type || '', duration: r.duration || 0, time: r.time || 0 });
+  }
+  const manifest = { app: 'hanjeol-reader', type: 'recordings', version: 1, time: new Date().toISOString(),
+    docs: [...docs.values()].map(({ folder, ...d }) => d) };
+  zip.file(REC_MANIFEST, JSON.stringify(manifest, null, 1));
+  const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
+  const base = onlyThis ? (docTitle() || '문서') : `모든 문서 ${new Date().toISOString().slice(0, 10)}`;
+  saveFile(`${safeName(base, 60)} 녹음.zip`, blob, 'application/zip');
+  toast(`녹음 ${recs.length}개를 묶음 파일로 저장했습니다 (${fmtSize(blob.size)})`, 3000);
+}
+
+async function importRecordings(file) {
+  let zip, manifest;
+  try {
+    const JSZip = await loadJSZip();
+    zip = await JSZip.loadAsync(file);
+    manifest = JSON.parse(await zip.file(REC_MANIFEST).async('string'));
+    if (manifest.app !== 'hanjeol-reader' || manifest.type !== 'recordings') throw 0;
+  } catch { toast('한절 리더 녹음 묶음 파일이 아닙니다', 3000); return; }
+  toast('녹음을 불러오는 중…', 10000);
+  stopPlayback();
+  const docs = manifest.docs || [];
+  const mine = docs.find(d => d.id === state.id) || (docs.length === 1 && state.doc ? docs[0] : null);
+  const byText = new Map();
+  state.verses.forEach((v, i) => { const t = normText(v.text); if (!byText.has(t)) byText.set(t, []); byText.get(t).push(i); });
+  let placed = 0, missed = 0, others = 0, otherDocs = 0;
+  for (const d of docs) {
+    let any = false;
+    for (const it of d.items || []) {
+      const entry = zip.file(it.file);
+      if (!entry) { missed++; continue; }
+      let docId = d.id, key = it.key, idx = (it.num || 1) - 1, text = it.text, docName = d.name;
+      if (d === mine) {
+        let i = -1;
+        const j = verseIndexOf(it.key);
+        if (j >= 0 && (!it.text || normText(state.verses[j].text) === normText(it.text))) i = j;
+        if (i < 0 && it.text) {
+          const c = byText.get(normText(it.text)) || [];
+          if (c.length) i = c.reduce((a, b) => (Math.abs(b + 1 - it.num) < Math.abs(a + 1 - it.num) ? b : a));
+        }
+        if (i < 0) { missed++; continue; }
+        docId = state.id; key = verseKey(state.verses[i]); idx = i; text = state.verses[i].text; docName = state.name;
+      } else if (!docId) { missed++; continue; }
+      const buf = await entry.async('arraybuffer');
+      const mime = it.mime || 'audio/webm';
+      await store.putRecording({ docId, key, doc: docName, text, idx, blob: new Blob([buf], { type: mime }), mime, duration: it.duration || 0, time: it.time });
+      if (d === mine) { rec.keys.add(key); placed++; } else { others++; any = true; }
+    }
+    if (any) otherDocs++;
+  }
+  updateMyVoiceChip();
+  if (speech.mode === 'rec') loadRecInfo();
+  openRecFile();
+  const msg = [];
+  if (mine) msg.push(`이 문서에 녹음 ${placed}개를 넣었습니다` + (missed ? ` (${missed}개는 맞는 구절을 찾지 못함)` : ''));
+  if (others) msg.push(`다른 문서 ${otherDocs}개의 녹음 ${others}개도 받아 두었습니다`);
+  toast(msg.join(' · ') || '넣을 녹음이 없습니다', 4500);
+}
+
+// 다른 앱으로 녹음한 소리 파일을 지금 구절에
+async function importOneRecording(file) {
+  const v = state.verses[state.idx];
+  if (!v || !state.doc) return;
+  const key = verseKey(v);
+  if (rec.keys.has(key) && !confirm('이 구절에 있는 녹음을 이 파일로 바꿀까요?')) return;
+  const mime = file.type || ({ m4a: 'audio/mp4', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', aac: 'audio/aac' }[file.name.split('.').pop().toLowerCase()] || 'audio/webm');
+  const blob = new Blob([await file.arrayBuffer()], { type: mime });
+  const duration = await new Promise(res => {
+    const a = new Audio();
+    const url = URL.createObjectURL(blob);
+    const done = ms => { URL.revokeObjectURL(url); res(ms); };
+    a.onloadedmetadata = () => done(isFinite(a.duration) ? Math.round(a.duration * 1000) : 0);
+    a.onerror = () => done(-1);
+    setTimeout(() => done(0), 3000);
+    a.src = url;
+  });
+  if (duration < 0) { toast('이 기기에서 재생할 수 없는 소리 파일입니다', 3000); return; }
+  stopPlayback();
+  await store.putRecording({ docId: state.id, key, doc: state.name, text: v.text, idx: state.idx, blob, mime, duration });
+  rec.keys.add(key);
+  updateMyVoiceChip();
+  if (speech.mode === 'rec') loadRecInfo();
+  openRecFile();
+  toast(`구절 ${state.idx + 1}에 녹음을 넣었습니다`);
+}
+
+function bindRecFile() {
+  $('sbFiles').onclick = openRecFile;
+  $('mRecFile').onclick = () => { $('menu').close(); openRecFile(); };
+  $('recExportDoc').onclick = () => exportRecordings(true);
+  $('recExportAll').onclick = () => exportRecordings(false);
+  $('recImport').onclick = () => $('recZipInput').click();
+  $('recImportOne').onclick = () => $('recOneInput').click();
+  $('recZipInput').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importRecordings(f); };
+  $('recOneInput').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importOneRecording(f); };
+}
+
 /* ================= 시작 화면 ================= */
 
 function goHome() {
@@ -2756,6 +2896,7 @@ function init() {
   bindMenu();
   bindMarks();
   bindInkFile();
+  bindRecFile();
 
   $('openBtn').onclick = () => $('fileInput').click();
   $('sampleBtn').onclick = openSample;

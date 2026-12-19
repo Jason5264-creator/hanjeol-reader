@@ -126,6 +126,16 @@ export async function recordingStats() {
   } catch { return { count: 0, bytes: 0 }; }
 }
 
+// 녹음 전부 (docId 를 주면 그 문서 것만)
+export async function allRecordings(docId) {
+  return tx('readonly', s => (docId ? s.index('docId').getAll(docId) : s.getAll()), 'recordings');
+}
+
+// 녹음 하나를 그대로 넣기 (불러오기용 — 시각 유지)
+export function putRecording(rec) {
+  return tx('readwrite', s => s.put({ ...rec, id: recId(rec.docId, rec.key), time: rec.time || Date.now() }), 'recordings');
+}
+
 export function clearRecordings() {
   return tx('readwrite', s => s.clear(), 'recordings');
 }

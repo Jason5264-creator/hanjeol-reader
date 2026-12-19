@@ -32,6 +32,11 @@ function loadScript(src) {
   return scriptPromises[src];
 }
 
+export async function loadJSZip() {
+  await loadScript('../vendor/jszip.min.js');
+  return window.JSZip;
+}
+
 export function fileKind(name) {
   const ext = (name.split('.').pop() || '').toLowerCase();
   if (ext === 'pdf') return 'pdf';

@@ -108,6 +108,8 @@ export function fmtTime(ms) {
 }
 
 export function fileExt(mime) {
+  if (/mpeg|mp3/.test(mime)) return 'mp3';
+  if (/wav/.test(mime)) return 'wav';
   if (/mp4|aac|m4a/.test(mime)) return 'm4a';
   if (/ogg/.test(mime)) return 'ogg';
   return 'webm';
