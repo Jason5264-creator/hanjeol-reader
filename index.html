@@ -41,7 +41,9 @@
       <details class="help" open>
         <summary>사용법</summary>
         <table data-only="ko" data-noi18n>
-          <tr><th>톡</th><td>다음 구절</td></tr>
+          <tr><th>오른쪽 가장자리 톡 · 왼쪽으로 밀기</th><td>다음 구절 ›</td></tr>
+          <tr><th>왼쪽 가장자리 톡 · 오른쪽으로 밀기</th><td>이전 구절 ‹</td></tr>
+          <tr><th>톡 (가운데)</th><td>다음 구절</td></tr>
           <tr><th>톡톡</th><td>원본 문서 보기 (원본에서 문장을 톡 → 그 구절부터 읽기)</td></tr>
           <tr><th>📜 화면가득</th><td>문서 전체를 화면 가득 이어서 보고 위아래로 밀어 읽기 (톡톡 → 그 구절부터 한절 보기, 길게 누르기·펜 → 필기)</td></tr>
           <tr><th>오른쪽 아래 ⋯</th><td>기능키 줄(읽어주기 · 사전 · 책갈피 · 포스트잇 · 표시 · 필기 · 원본 · 설정 · 나가기 …) 보이기·숨기기</td></tr>
@@ -62,7 +64,9 @@
           <tr><th>키보드</th><td>→ / 스페이스: 다음 · ←: 이전 · Enter: 원본 · +/−: 확대·축소</td></tr>
         </table>
         <table data-only="en" data-noi18n>
-          <tr><th>Tap</th><td>Next verse</td></tr>
+          <tr><th>Tap the right edge · swipe left from it</th><td>Next verse ›</td></tr>
+          <tr><th>Tap the left edge · swipe right from it</th><td>Previous verse ‹</td></tr>
+          <tr><th>Tap (middle)</th><td>Next verse</td></tr>
           <tr><th>Double tap</th><td>Show the original document (tap a sentence there → read from that verse)</td></tr>
           <tr><th>📜 Full screen</th><td>See the whole document as one long page and scroll up and down (double tap → back to one verse at a time; long press or pen → write)</td></tr>
           <tr><th>⋯ bottom right</th><td>Show or hide the function bar (read aloud · dictionary · bookmark · sticky note · marks · ink · original · settings · exit …)</td></tr>
@@ -90,6 +94,8 @@
   <!-- 구절 읽기 화면 -->
   <section id="reader" class="screen" hidden>
     <div id="bgPhoto" hidden></div>
+    <div class="edge-hint" id="edgeL" aria-hidden="true">‹</div>
+    <div class="edge-hint" id="edgeR" aria-hidden="true">›</div>
     <div id="stage">
       <div id="wordHL"></div>
       <div id="decoHL"></div>
@@ -378,6 +384,10 @@
         <strong id="menuTitle">설정</strong>
         <button value="close" aria-label="닫기">✕</button>
       </div>
+      <div class="ver-row">
+        <span id="verText" data-noi18n></span>
+        <button type="button" id="mUpdate">최신 버전 확인</button>
+      </div>
       <div class="row">
         <button type="button" id="mOpen">다른 문서 열기</button>
         <button type="button" id="mHome">처음 화면</button>
@@ -480,6 +490,7 @@
         <div class="row"><button type="button" id="mRecFile">🎙 녹음 파일 (내보내기 · 불러오기)</button><button type="button" id="mClearRec" class="danger">녹음 모두 지우기</button></div>
       </fieldset>
       <label class="check"><input type="checkbox" id="sPen"> 펜은 길게 누르지 않아도 바로 그리기</label>
+      <label class="check"><input type="checkbox" id="sEdgeNav"> 가장자리를 누르거나 안쪽으로 밀어 구절 넘기기 (오른쪽 ›, 왼쪽 ‹)</label>
       <label class="check"><input type="checkbox" id="sFnAutoHide"> 기능키를 고르면 기능키 줄 닫기</label>
       <label class="check"><input type="checkbox" id="sContext"> 앞뒤 구절을 흐리게 함께 보기</label>
       <label class="check"><input type="checkbox" id="sFlowFull"> 📜 화면가득 보기 때 전체 화면으로 (상태줄·주소창 숨기기)</label>
@@ -500,7 +511,6 @@
       <div class="row">
         <button type="button" id="mHelp">❓ 도움말</button>
       </div>
-      <p class="ver">한절 리더 v0.17.1</p>
     </form>
   </dialog>
 

@@ -41,11 +41,13 @@ Rest a finger or a pen on the screen for a moment and the highlighter and colore
 
 Your ink is saved on this device, so it is still there when you open the same document again. Now choose Open another document in the menu and try a PDF, Word or HWP file.`;
 
+const APP_VERSION = '0.18.0';   // sw.js 의 VERSION 과 같이 바꾼다
+
 const DEFAULTS = {
   fontScale: 1, theme: 'black', bgColor: '#101820', fgColor: '#ece8df', bgLight: 0,
   photo: false, photoOpacity: 25, photoBlur: 0, photoFit: 'cover', photoSize: 45, font: 'sans', align: 'center', seg: 'sentence',
   gestures: { tap: 'next', double: 'original', left: 'prev', right: 'next', up: 'prev', down: 'next', long: 'draw' },
-  penDraws: true, context: false, fnAutoHide: true, tool: 'hl-yellow', origZoom: 1,
+  penDraws: true, context: false, fnAutoHide: true, edgeNav: true, tool: 'hl-yellow', origZoom: 1,
   flowScale: 1, flowFull: true,   // 화면가득 보기: 글자 크기 · 전체 화면
   ink: {},   // 필기 도구 굵기·투명도·선 모양 (ink.js DEFAULT_OPTS 위에 덮어씀) dimPdf: true,
   dict: { koWikt: !isEn, freeDict: true, enWikt: true },
@@ -1511,6 +1513,29 @@ const LONG_MS = 450;
 const MOVE_TOL = 12;
 const DOUBLE_MS = 350;   // 손가락으로 두 번 치는 간격은 300ms 가 넘기도 한다
 
+/* ---------- 가장자리 넘기기: 오른쪽 가장자리 → 다음, 왼쪽 가장자리 → 이전 ---------- */
+function edgeWidth() { return Math.round(Math.min(120, Math.max(56, innerWidth * 0.18))); }
+function edgeAt(x) {
+  if (!settings.edgeNav || state.flow || state.screen !== 'reader') return null;
+  const w = edgeWidth();
+  return x < w ? 'L' : x > innerWidth - w ? 'R' : null;
+}
+let edgeHintTimer = null;
+function edgeHint(side, mode) {   // mode: 'on'(누르는 중) · 'go'(넘김) · null(끄기)
+  clearTimeout(edgeHintTimer);
+  document.documentElement.style.setProperty('--edge-w', edgeWidth() + 'px');
+  for (const k of ['L', 'R']) {
+    const el = $('edge' + k);
+    el.classList.toggle('on', k === side && mode === 'on');
+    el.classList.toggle('go', k === side && mode === 'go');
+  }
+  if (mode === 'go') edgeHintTimer = setTimeout(() => edgeHint(null, null), 220);
+}
+function edgeGo(side) {
+  edgeHint(side, 'go');
+  if (side === 'R') next(); else prev();
+}
+
 function pinchDist() {
   const [a, b] = [...ptrs.values()];
   return Math.hypot(a.x - b.x, a.y - b.y);
@@ -1523,6 +1548,7 @@ stage.addEventListener('pointerdown', e => {
   if (ptrs.size === 2) {
     clearTimeout(longTimer);
     if (g?.type === 'draw') ink.cancel();
+    edgeHint(null, null);
     g = { type: 'pinch', d0: pinchDist() || 1, s0: settings.fontScale };
     return;
   }
@@ -1540,10 +1566,12 @@ stage.addEventListener('pointerdown', e => {
     ink.begin(currentTool(), e.clientX, e.clientY, e.pressure);
     return;
   }
-  g = { ...base, type: 'pending', sy: $('scroller').scrollTop };
+  g = { ...base, type: 'pending', sy: $('scroller').scrollTop, edge: edgeAt(e.clientX) };
+  if (g.edge) edgeHint(g.edge, 'on');
   clearTimeout(longTimer);
   longTimer = setTimeout(() => {
     if (g?.type !== 'pending' || g.id !== e.pointerId) return;
+    edgeHint(null, null);
     if (settings.gestures.long !== 'draw') {
       // 길게 누르기에 다른 일을 정했으면 그 일만 하고, 손을 뗄 때는 아무것도 안 함
       g.type = 'done';
@@ -1609,8 +1637,9 @@ function finish(e, cancelled) {
   const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
   const dt = performance.now() - g.t0;
   const type = g.type;
-  const pen = g.pen, max = g.max;
+  const pen = g.pen, max = g.max, edge = g.edge;
   g = null;
+  if (edge) edgeHint(null, null);
   if (cancelled) { if (type === 'draw') ink.cancel(); return; }
 
   if (type === 'dict') {
@@ -1625,7 +1654,15 @@ function finish(e, cancelled) {
     if (ink.end()) persistInk();
     return;
   }
-  if (type === 'pending') { tap(e.clientX, e.clientY); return; }
+  if (type === 'pending') {
+    // 가장자리를 톡 → 바로 넘김 (그림 크게 보기 단추는 그대로)
+    if (edge && !isFigZoomAt(e.clientX, e.clientY)) { edgeGo(edge); return; }
+    tap(e.clientX, e.clientY); return;
+  }
+  // 가장자리에서 안쪽으로 밀기: 오른쪽 가장자리 → 왼쪽 = 다음, 왼쪽 가장자리 → 오른쪽 = 이전
+  if (type === 'swipe' && edge && Math.abs(dx) > 30 && Math.abs(dx) > Math.abs(dy) && (edge === 'R' ? dx < 0 : dx > 0)) {
+    edgeGo(edge); return;
+  }
   if (type === 'swipe' && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
     gesture(dx > 0 ? 'right' : 'left');
   } else if (type === 'swipe' && Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(dx) * 1.2) {
@@ -1644,8 +1681,12 @@ for (const t of ['touchstart', 'touchmove', 'touchend']) {
 stage.addEventListener('pointercancel', e => finish(e, true));
 stage.addEventListener('contextmenu', e => e.preventDefault());
 
+function isFigZoomAt(x, y) {
+  return document.elementsFromPoint(x, y).some(el => el.classList?.contains('fig-zoom'));
+}
+
 function tap(x, y) {
-  if (document.elementsFromPoint(x, y).some(el => el.classList?.contains('fig-zoom'))) { openFigView(curVerse()?.fig); return; }
+  if (isFigZoomAt(x, y)) { openFigView(curVerse()?.fig); return; }
   // 톡톡에 할 일이 없으면 톡을 기다리지 않고 바로 처리
   if (settings.gestures.double === 'none') { gesture('tap'); return; }
   const now = performance.now();
@@ -2174,6 +2215,7 @@ origScroll.addEventListener('touchend', e => {
 
 function openMenu() {
   $('menuTitle').textContent = state.name || tl('설정');
+  checkUpdate(false);
   $('sFont').value = settings.fontScale;
   $('sTheme').value = settings.theme;
   syncColorInputs();
@@ -2202,6 +2244,7 @@ function openMenu() {
   $('sDictEn').checked = settings.dict.enWikt;
   $('sContext').checked = settings.context;
   $('sFnAutoHide').checked = settings.fnAutoHide;
+  $('sEdgeNav').checked = settings.edgeNav;
   $('sFlowFull').checked = settings.flowFull;
   $('jumpNum').max = state.verses.length;
   $('jumpNum').value = state.idx + 1;
@@ -2965,6 +3008,7 @@ function bindMenu() {
     $(id).onchange = e => { settings.dict[k] = e.target.checked; saveSettings(); };
   }
   $('sFlowFull').onchange = e => { settings.flowFull = e.target.checked; saveSettings(); };
+  $('sEdgeNav').onchange = e => { settings.edgeNav = e.target.checked; saveSettings(); };
   $('sFnAutoHide').onchange = e => { settings.fnAutoHide = e.target.checked; saveSettings(); };
   $('sContext').onchange = e => { settings.context = e.target.checked; saveSettings(); renderContext(); syncInkFrame(); };
   // 구절 나누는 방식이 바뀌면 다시 나누고 읽던 자리 유지
@@ -3501,6 +3545,54 @@ function bindFlow() {
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) flowFS = false; });
 }
 
+/* ================= 버전 · 업데이트 ================= */
+
+let newVersion = null;   // 서버에 있는 더 새 버전 (없으면 null)
+
+function syncVersionRow() {
+  $('verText').textContent = tl('한절 리더') + ' v' + APP_VERSION;
+  const b = $('mUpdate');
+  b.classList.toggle('new', !!newVersion);
+  b.textContent = newVersion ? tl('⬆ v{0}로 업데이트', [newVersion]) : tl('최신 버전 확인');
+}
+
+// 서버의 sw.js 에 적힌 버전을 읽어 지금 버전과 비교
+async function checkUpdate(loud) {
+  syncVersionRow();
+  if (!navigator.onLine) { if (loud) toast(tl('인터넷에 연결되어 있지 않습니다')); return null; }
+  try {
+    const res = await fetch('sw.js?v=' + Date.now(), { cache: 'no-store' });
+    const m = (await res.text()).match(/VERSION\s*=\s*'hanjeol-v([\d.]+)'/);
+    newVersion = m && m[1] !== APP_VERSION ? m[1] : null;
+  } catch { if (loud) toast(tl('버전을 확인하지 못했습니다')); return null; }
+  syncVersionRow();
+  if (loud && !newVersion) toast(tl('최신 버전입니다 (v{0})', [APP_VERSION]));
+  return newVersion;
+}
+
+async function updateApp() {
+  const b = $('mUpdate');
+  if (!newVersion && !(await checkUpdate(true))) return;
+  b.disabled = true;
+  b.textContent = tl('업데이트 중…');
+  try {
+    const reg = await navigator.serviceWorker?.getRegistration();
+    if (reg) {
+      // 새 서비스 워커를 받아 바로 쓰게 하고, 바뀌면 다시 불러온다
+      const changed = new Promise(r => navigator.serviceWorker.addEventListener('controllerchange', r, { once: true }));
+      await reg.update();
+      const w = reg.installing || reg.waiting;
+      if (w) {
+        w.postMessage('skipWaiting');
+        await Promise.race([changed, new Promise(r => setTimeout(r, 8000))]);
+      }
+    }
+    // 예전 버전 캐시를 비워 새 파일로만 다시 열리게 (새 버전 캐시는 오프라인용으로 남김)
+    if (window.caches) for (const k of await caches.keys()) if (k.startsWith('hanjeol-') && k !== 'hanjeol-v' + newVersion) await caches.delete(k);
+  } catch {}
+  location.reload();
+}
+
 /* ================= 시작 화면 ================= */
 
 function goHome() {
@@ -3779,6 +3871,10 @@ function init() {
   if ('serviceWorker' in navigator && location.protocol === 'https:') {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
+  syncVersionRow();
+  $('mUpdate').onclick = () => (newVersion ? updateApp() : checkUpdate(true));
+  // 시작할 때 한 번 새 버전이 있는지 보고 알려 준다
+  setTimeout(async () => { if (await checkUpdate(false)) toast(tl('새 버전 v{0}이 있습니다 — ⚙ 설정 맨 위에서 업데이트', [newVersion]), 4000); }, 2500);
 }
 
 init();

@@ -30,7 +30,9 @@ switch with **🌐 한국어 / English** on the home screen or ⚙ Settings → 
 
 | Gesture | Action |
 |---|---|
-| Tap | Next verse |
+| Tap the right edge · swipe left from it | Next verse (a translucent `›` shows while pressing) |
+| Tap the left edge · swipe right from it | Previous verse (a translucent `‹` shows while pressing) |
+| Tap (middle) | Next verse |
 | Double tap | Original view (shows the current sentence). Tap a sentence there → read from that verse |
 | Swipe right / down | Next verse |
 | Swipe left / up | Previous verse (long text scrolls first; swipe again at the end to move on) |
@@ -40,7 +42,7 @@ switch with **🌐 한국어 / English** on the home screen or ⚙ Settings → 
 | Pen (S Pen · Apple Pencil) | Draws right away (pressure sensitive). A light pen tap = next verse |
 | Keyboard | `→`/Space next · `←` previous · `Enter` original · `+`/`−` zoom · `s` read aloud · `m` I read · `r` record · `d` dictionary · `w` wordbook · `f` full screen view · `Ctrl+Z` undo |
 
-All gestures can be changed under ⚙ Settings → **Gestures**.
+All gestures can be changed under ⚙ Settings → **Gestures**. The current version is shown at the top of ⚙ Settings, with **Check for updates** / **⬆ Update to v…**.
 
 ### Features
 
