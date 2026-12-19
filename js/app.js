@@ -11,9 +11,11 @@ const $ = id => document.getElementById(id);
 
 const SAMPLE_TEXT = `한절 리더에 오신 것을 환영합니다.
 
-이 앱은 문서를 한 구절씩 끊어서 어두운 화면에 보여 줍니다. 화면을 한 번 톡 치면 다음 구절로 넘어갑니다. 두 번 톡톡 치면 원본 문서로 돌아가서, 지금 읽던 자리가 어디인지 보여 줍니다.
+이 앱은 문서를 한 구절씩 끊어서 어두운 화면에 보여 줍니다. 화면을 한 번 톡 치거나 오른쪽·아래로 밀면 다음 구절, 왼쪽·위로 밀면 이전 구절입니다.
 
-오른쪽으로 밀면 다음 구절, 왼쪽으로 밀면 이전 구절입니다. 방향은 메뉴에서 바꿀 수 있습니다.
+두 번 톡톡 치면 원본 문서가 나와서, 지금 읽던 자리가 어디인지 보여 줍니다. 오른쪽 위의 점 세 개를 누르면 기능키 줄이 나옵니다. 손가락 동작마다 무엇을 할지는 설정의 손가락 동작에서 바꿀 수 있습니다.
+
+마음에 드는 구절에는 책갈피를 꽂거나 포스트잇을 붙이고, 복사하거나 다른 사람에게 보낼 수 있습니다.
 
 두 손가락을 벌리거나 오므리면 글자가 커지고 작아집니다. 눈이 편한 크기를 찾아 보세요.
 
@@ -24,18 +26,24 @@ const SAMPLE_TEXT = `한절 리더에 오신 것을 환영합니다.
 const DEFAULTS = {
   fontScale: 1, theme: 'black', bgColor: '#101820', fgColor: '#ece8df', bgLight: 0,
   photo: false, photoOpacity: 25, photoBlur: 0, photoFit: 'cover', photoSize: 45, font: 'sans', align: 'center', seg: 'sentence',
-  swipe: 'right-next', penDraws: true, context: false, tool: 'hl-yellow', origZoom: 1, dimPdf: true,
+  gestures: { tap: 'next', double: 'original', left: 'prev', right: 'next', up: 'prev', down: 'next', long: 'draw' },
+  penDraws: true, context: false, tool: 'hl-yellow', origZoom: 1, dimPdf: true,
   dict: { koWikt: true, freeDict: true, enWikt: true },
   ttsRate: 1, voice: { ko: '', en: '' }, ttsWordHL: true, micAuto: true, micLang: 'auto', micRecord: false, skipPageNums: true, skipNoteMarks: true, skipNotes: true,
 };
 const settings = { ...DEFAULTS, ...store.load('settings', {}) };
 settings.dict = { ...DEFAULTS.dict, ...settings.dict };
 settings.voice = { ...DEFAULTS.voice, ...settings.voice };
+if (!settings.gestures && settings.swipe === 'left-next') settings.gestures = { left: 'next', right: 'prev' };  // 예전 '밀기 방향' 설정 옮기기
+settings.gestures = { ...DEFAULTS.gestures, ...settings.gestures };
+delete settings.swipe;
 const saveSettings = () => store.save('settings', settings);
 
 const state = {
   doc: null, id: null, name: '', verses: [], idx: 0,
   ink: {},          // { "p:s": [strokes] }
+  marks: {},        // 책갈피 { "p:s": { time } }
+  notes: {},        // 포스트잇 { "p:s": { text, color, time } }
   undo: [],         // 되돌리기용: 획을 넣은 구절 키
   drawMode: false,
   fnbar: false,     // 기능키 줄
@@ -84,7 +92,7 @@ function syncBackGuard() {
 }
 
 function backStep() {
-  if ($('menu').open) { $('menu').close(); return; }
+  for (const d of ['menu', 'noteDialog', 'marksDialog']) if ($(d).open) { $(d).close(); return; }
   if (!$('dictSheet').hidden || state.dictMode) { setDictMode(false); closeDict(); clearWordHL(); return; }
   if (state.drawMode) { setDrawMode(false); return; }
   if (state.screen === 'original') { closeOriginal(); return; }
@@ -182,6 +190,8 @@ function startDoc(doc, id, name) {
   state.id = id;
   state.name = name;
   state.ink = store.load('ink:' + id, {});
+  state.marks = store.load('marks:' + id, {});
+  state.notes = store.load('notes:' + id, {});
   rec.keys = new Set();
   store.recordingKeys(id).then(keys => { if (state.id === id) { rec.keys = keys; updateMyVoiceChip(); } });
   state.undo = [];
@@ -236,6 +246,7 @@ function showVerse(i, dir = 0) {
     ink.strokes = state.ink[verseKey(v)] ? [...state.ink[verseKey(v)]] : [];
     syncInkFrame();
     store.save('pos:' + state.id, { p: v.p, s: v.s });
+    updateMarkBadges();
     onVerseShown();
   };
   clearTimeout(animTimer);
@@ -1272,6 +1283,13 @@ stage.addEventListener('pointerdown', e => {
   clearTimeout(longTimer);
   longTimer = setTimeout(() => {
     if (g?.type !== 'pending' || g.id !== e.pointerId) return;
+    if (settings.gestures.long !== 'draw') {
+      // 길게 누르기에 다른 일을 정했으면 그 일만 하고, 손을 뗄 때는 아무것도 안 함
+      g.type = 'done';
+      navigator.vibrate?.(15);
+      gesture('long');
+      return;
+    }
     // 길게 누름 → 도구 모음을 띄우고 그 자리부터 바로 칠하기
     setDrawMode(true);
     navigator.vibrate?.(15);
@@ -1305,10 +1323,10 @@ stage.addEventListener('pointermove', e => {
   if (g.type === 'pending' && g.max > MOVE_TOL) {
     clearTimeout(longTimer);
     const sc = $('scroller');
-    const scrollable = sc.scrollHeight > sc.clientHeight + 2;
-    // 글이 화면보다 길면 세로로 밀어 스크롤. 단, 화면 아래쪽에서 밀어 올리면 기능키 줄
-    const fromBottom = g.y0 > innerHeight * 0.8;
-    g.type = Math.abs(dy) > Math.abs(dx) && scrollable && !fromBottom ? 'scroll' : 'swipe';
+    // 글이 화면보다 길면 세로로 밀어 스크롤. 끝까지 스크롤된 쪽으로 밀면 위·아래 밀기 동작
+    const max = sc.scrollHeight - sc.clientHeight;
+    const canScroll = max > 2 && (dy < 0 ? sc.scrollTop < max - 1 : sc.scrollTop > 1);
+    g.type = Math.abs(dy) > Math.abs(dx) && canScroll ? 'scroll' : 'swipe';
   }
   if (g.type === 'scroll') {
     $('scroller').scrollTop = g.sy - dy;
@@ -1348,11 +1366,9 @@ function finish(e, cancelled) {
   }
   if (type === 'pending') { tap(e.clientX, e.clientY); return; }
   if (type === 'swipe' && Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-    const rightNext = settings.swipe === 'right-next';
-    if ((dx > 0) === rightNext) next(); else prev();
+    gesture(dx > 0 ? 'right' : 'left');
   } else if (type === 'swipe' && Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(dx) * 1.2) {
-    // 살짝 밀어 올리기 → 기능키 줄 / 내려 밀기 → 숨기기
-    showFnBar(dy < 0);
+    gesture(dy < 0 ? 'up' : 'down');
   }
 }
 
@@ -1368,16 +1384,52 @@ stage.addEventListener('pointercancel', e => finish(e, true));
 stage.addEventListener('contextmenu', e => e.preventDefault());
 
 function tap(x, y) {
+  // 톡톡에 할 일이 없으면 톡을 기다리지 않고 바로 처리
+  if (settings.gestures.double === 'none') { gesture('tap'); return; }
   const now = performance.now();
   if (lastTap && now - lastTap.t < DOUBLE_MS && Math.hypot(x - lastTap.x, y - lastTap.y) < 60) {
     clearTimeout(tapTimer);
     lastTap = null;
-    openOriginal();
+    gesture('double');
     return;
   }
   lastTap = { t: now, x, y };
   clearTimeout(tapTimer);
-  tapTimer = setTimeout(() => { lastTap = null; next(); }, DOUBLE_MS);
+  tapTimer = setTimeout(() => { lastTap = null; gesture('tap'); }, DOUBLE_MS);
+}
+
+/* ---------- 손가락 동작 → 할 일 (설정에서 바꿈) ---------- */
+
+const GESTURES = [
+  ['tap', '한 번 톡'], ['double', '두 번 톡톡'],
+  ['left', '← 왼쪽 밀기'], ['right', '→ 오른쪽 밀기'],
+  ['up', '↑ 위로 밀기'], ['down', '↓ 아래로 밀기'],
+  ['long', '길게 누르기'],
+];
+const ACTIONS = {
+  next:     ['다음 구절', () => next()],
+  prev:     ['이전 구절', () => prev()],
+  original: ['원본 보기', () => openOriginal()],
+  fnbar:    ['기능키 줄 보이기·숨기기', () => showFnBar(!state.fnbar)],
+  menu:     ['설정 열기', () => openMenu()],
+  draw:     ['필기 (형광펜·색연필)', () => setDrawMode(true)],
+  tts:      ['읽어주기 시작·멈춤', () => (speech.mode === 'tts' ? stopSpeech() : startTts())],
+  dict:     ['사전 켜기·끄기', () => { showFnBar(true); setDictMode(!state.dictMode); }],
+  words:    ['단어장', () => openWordbook()],
+  mark:     ['책갈피 꽂기·빼기', () => toggleBookmark()],
+  note:     ['포스트잇 붙이기', () => openNote()],
+  marks:    ['책갈피·포스트잇 모아보기', () => openMarks()],
+  copy:     ['구절 복사', () => copyVerse()],
+  share:    ['구절 보내기', () => shareVerse()],
+  exit:     ['나가기 (문서 닫기)', () => exitDocument()],
+  none:     ['아무것도 안 함', () => {}],
+};
+
+function gesture(name) {
+  // 녹음 중에는 톡 = 다음 구절 (구절을 넘기며 이어서 녹음; 원본으로 가면 녹음이 끊기므로)
+  if (speech.mode === 'rec' && name === 'tap') { next(); return; }
+  const act = ACTIONS[settings.gestures[name]] || ACTIONS.none;
+  act[1]();
 }
 
 /* ================= 원본 문서 보기 ================= */
@@ -1643,7 +1695,7 @@ function openMenu() {
   $('sFontFamily').value = settings.font;
   $('sAlign').value = settings.align;
   $('sSeg').value = settings.seg;
-  $('sSwipe').value = settings.swipe;
+  syncGestureInputs();
   $('sPen').checked = settings.penDraws;
   $('sRate').value = settings.ttsRate;
   $('sWordHL').checked = settings.ttsWordHL;
@@ -1754,8 +1806,220 @@ function syncColorInputs() {
     b.classList.toggle('sel', settings.theme === 'custom' && b.dataset.bg === settings.bgColor && !settings.bgLight));
 }
 
+/* ================= 책갈피 · 포스트잇 · 복사 · 보내기 ================= */
+
+const NOTE_COLORS = ['#ffe873', '#ffb3c7', '#b8f0a8', '#a8d8ff', '#ffd19a'];
+let noteColor = NOTE_COLORS[0];
+let marksFilter = 'all';
+
+const curVerse = () => state.verses[state.idx];
+const saveMarks = () => store.save('marks:' + state.id, state.marks);
+const saveNotes = () => store.save('notes:' + state.id, state.notes);
+
+function toggleBookmark() {
+  const v = curVerse();
+  if (!v) return;
+  const k = verseKey(v);
+  if (state.marks[k]) { delete state.marks[k]; toast('책갈피를 뺐습니다'); }
+  else { state.marks[k] = { time: Date.now() }; toast('🔖 책갈피를 꽂았습니다'); }
+  saveMarks();
+  updateMarkBadges();
+}
+
+function updateMarkBadges() {
+  const v = curVerse();
+  const k = v && verseKey(v);
+  const marked = !!(k && state.marks?.[k]);
+  const note = k && state.notes?.[k];
+  $('bmRibbon').hidden = !marked;
+  $('fnMark').classList.toggle('on', marked);
+  $('fnNote').classList.toggle('on', !!note);
+  const pi = $('postit');
+  pi.hidden = !note;
+  if (note) { pi.textContent = note.text; pi.style.background = note.color; }
+}
+
+function openNote() {
+  const v = curVerse();
+  if (!v) return;
+  const note = state.notes[verseKey(v)];
+  $('noteVerse').textContent = v.text;
+  $('noteText').value = note?.text || '';
+  noteColor = note?.color || noteColor;
+  $('noteDel').hidden = !note;
+  markNoteColor();
+  $('noteDialog').showModal();
+  if (!note) setTimeout(() => $('noteText').focus(), 50);
+}
+
+function markNoteColor() {
+  document.querySelectorAll('#noteColors button').forEach(b => b.classList.toggle('sel', b.dataset.c === noteColor));
+  $('noteText').style.background = noteColor;
+  $('noteText').style.color = '#2b2410';
+}
+
+function saveNote() {
+  const v = curVerse();
+  const text = $('noteText').value.trim();
+  const k = verseKey(v);
+  if (text) { state.notes[k] = { text, color: noteColor, time: Date.now() }; toast('📝 포스트잇을 붙였습니다'); }
+  else if (state.notes[k]) { delete state.notes[k]; toast('포스트잇을 뗐습니다'); }
+  saveNotes();
+  $('noteDialog').close();
+  updateMarkBadges();
+}
+
+function deleteNote() {
+  delete state.notes[verseKey(curVerse())];
+  saveNotes();
+  $('noteDialog').close();
+  updateMarkBadges();
+  toast('포스트잇을 뗐습니다');
+}
+
+// 저장된 열쇠("문단:시작")로 구절 번호 찾기. 구절 단위를 바꿨으면 그 자리를 품은 구절로
+function verseIndexOf(key) {
+  const [p, s] = key.split(':').map(Number);
+  let best = -1;
+  state.verses.forEach((v, i) => { if (v.p === p && v.s <= s) best = i; });
+  return best;
+}
+
+function markEntries() {
+  const keys = new Set([...Object.keys(state.marks || {}), ...Object.keys(state.notes || {})]);
+  const out = [];
+  for (const k of keys) {
+    const i = verseIndexOf(k);
+    if (i < 0) continue;
+    out.push({ k, i, mark: !!state.marks[k], note: state.notes[k] });
+  }
+  return out.sort((a, b) => a.i - b.i);
+}
+
+function openMarks() {
+  renderMarks();
+  $('marksDialog').showModal();
+}
+
+function renderMarks() {
+  document.querySelectorAll('.marks-filter [data-f]').forEach(b => b.classList.toggle('sel', b.dataset.f === marksFilter));
+  const list = markEntries().filter(e => marksFilter === 'all' || (marksFilter === 'mark' ? e.mark : e.note));
+  const ul = $('marksList');
+  ul.innerHTML = '';
+  $('marksEmpty').hidden = list.length > 0;
+  for (const e of list) {
+    const li = document.createElement('li');
+    const go = document.createElement('button');
+    go.type = 'button';
+    go.className = 'go';
+    const num = document.createElement('b');
+    num.textContent = `${e.mark ? '🔖 ' : ''}${e.i + 1}`;
+    const t = document.createElement('span');
+    t.className = 't';
+    t.textContent = state.verses[e.i].text;
+    go.append(num, t);
+    if (e.note) {
+      const n = document.createElement('span');
+      n.className = 'n';
+      n.textContent = e.note.text;
+      n.style.background = e.note.color;
+      go.appendChild(n);
+    }
+    go.onclick = () => { $('marksDialog').close(); if (state.screen !== 'reader') closeOriginal(); showVerse(e.i); };
+    const del = document.createElement('button');
+    del.type = 'button';
+    del.className = 'del';
+    del.textContent = '✕';
+    del.title = '책갈피·포스트잇 지우기';
+    del.onclick = () => {
+      if (e.note && !confirm('이 구절의 포스트잇도 함께 지울까요?')) return;
+      delete state.marks[e.k]; delete state.notes[e.k];
+      saveMarks(); saveNotes(); renderMarks(); updateMarkBadges();
+    };
+    li.append(go, del);
+    ul.appendChild(li);
+  }
+}
+
+const docTitle = () => (state.name || '').replace(/\.[^.]+$/, '');
+function verseQuote(v) {
+  const name = docTitle();
+  return name ? `“${v.text}”\n— ${name}` : v.text;
+}
+
+async function copyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch {}
+  // 예전 브라우저용
+  const ta = document.createElement('textarea');
+  ta.value = text;
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.appendChild(ta);
+  ta.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch {}
+  ta.remove();
+  return ok;
+}
+
+async function copyVerse() {
+  const v = curVerse();
+  if (!v) return;
+  toast((await copyText(verseQuote(v))) ? '📋 구절을 복사했습니다' : '복사하지 못했습니다');
+}
+
+async function shareVerse() {
+  const v = curVerse();
+  if (!v) return;
+  const text = verseQuote(v);
+  if (navigator.share) {
+    try { await navigator.share({ text }); return; }
+    catch (err) { if (err.name === 'AbortError') return; }
+  }
+  toast((await copyText(text))
+    ? '이 기기는 바로 보내기가 안 되어 복사해 두었습니다. 문자나 메신저에 붙여 넣으세요'
+    : '보내지 못했습니다', 3000);
+}
+
+function copyMarksList() {
+  const name = docTitle();
+  const lines = markEntries().map(e => {
+    let t = `${e.mark ? '🔖 ' : ''}${e.i + 1}. ${state.verses[e.i].text}`;
+    if (e.note) t += `\n   📝 ${e.note.text.replace(/\n/g, '\n      ')}`;
+    return t;
+  });
+  if (!lines.length) { toast('목록이 비어 있습니다'); return; }
+  copyText((name ? `${name}\n\n` : '') + lines.join('\n\n')).then(ok => toast(ok ? '목록을 복사했습니다' : '복사하지 못했습니다'));
+}
+
+function bindMarks() {
+  $('fnMark').onclick = toggleBookmark;
+  $('fnNote').onclick = openNote;
+  $('fnList').onclick = openMarks;
+  $('fnCopy').onclick = copyVerse;
+  $('fnShare').onclick = shareVerse;
+  $('postit').onclick = openNote;
+  const fromMenu = fn => () => { $('menu').close(); fn(); };
+  $('mMarks').onclick = fromMenu(openMarks);
+  $('mCopy').onclick = fromMenu(copyVerse);
+  $('mShare').onclick = fromMenu(shareVerse);
+  for (const c of NOTE_COLORS) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.dataset.c = c; b.style.background = c; b.setAttribute('aria-label', '포스트잇 색');
+    b.onclick = () => { noteColor = c; markNoteColor(); };
+    $('noteColors').appendChild(b);
+  }
+  $('noteSave').onclick = saveNote;
+  $('noteDel').onclick = deleteNote;
+  document.querySelectorAll('.marks-filter [data-f]').forEach(b => { b.onclick = () => { marksFilter = b.dataset.f; renderMarks(); }; });
+  $('marksCopy').onclick = copyMarksList;
+}
+
+function syncGestureInputs() {
+  for (const [key] of GESTURES) $('g-' + key).value = settings.gestures[key];
+}
+
 function bindMenu() {
-  $('menuBtn').onclick = openMenu;
+  $('menuBtn').onclick = () => showFnBar(!state.fnbar);
   $('sFont').oninput = e => setFontScale(+e.target.value);
   $('sTheme').onchange = e => {
     const v = e.target.value;
@@ -1790,7 +2054,24 @@ function bindMenu() {
   photoSetting('sPhotoSize', 'photoSize');
   $('sFontFamily').onchange = e => { settings.font = e.target.value; saveSettings(); applySettings(); syncInkFrame(); };
   $('sAlign').onchange = e => { settings.align = e.target.value; saveSettings(); applySettings(); syncInkFrame(); };
-  $('sSwipe').onchange = e => { settings.swipe = e.target.value; saveSettings(); };
+  const gbox = $('gestureBox');
+  for (const [key, label] of GESTURES) {
+    const lab = document.createElement('label');
+    lab.textContent = label + ' ';
+    const sel = document.createElement('select');
+    sel.id = 'g-' + key;
+    for (const [id, [text]] of Object.entries(ACTIONS)) {
+      if (key === 'long' && id === 'draw') { sel.add(new Option('필기 (바로 칠하기)', id)); continue; }
+      sel.add(new Option(text, id));
+    }
+    sel.onchange = () => { settings.gestures[key] = sel.value; saveSettings(); };
+    lab.appendChild(sel);
+    gbox.insertBefore(lab, $('gestureReset').parentNode);
+  }
+  $('gestureReset').onclick = () => {
+    settings.gestures = { ...DEFAULTS.gestures }; saveSettings(); syncGestureInputs();
+    toast('손가락 동작을 처음 설정으로 되돌렸습니다');
+  };
   $('sPen').onchange = e => { settings.penDraws = e.target.checked; saveSettings(); };
   $('sRate').oninput = e => { settings.ttsRate = +e.target.value; saveSettings(); updateSpeechBar(); };
   $('sRate').onchange = () => { if (speech.mode === 'tts' && !speech.paused) speakCurrent(); };
@@ -1915,6 +2196,7 @@ function init() {
   loadPhoto();
   buildToolbar();
   bindMenu();
+  bindMarks();
 
   $('openBtn').onclick = () => $('fileInput').click();
   $('sampleBtn').onclick = openSample;

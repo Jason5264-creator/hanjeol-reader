@@ -144,6 +144,39 @@ dialog#menu {
   width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - 32px); padding: 16px 18px;
 }
 dialog::backdrop { background: rgba(0,0,0,.6); }
+dialog.sheet {
+  background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 16px;
+  width: min(460px, calc(100vw - 24px)); max-height: calc(100vh - 32px); padding: 16px 18px;
+}
+dialog.sheet .quote { color: var(--dim); font-size: .9rem; margin: 0 0 10px; max-height: 6em; overflow: auto;
+  border-left: 3px solid var(--line); padding-left: 10px; }
+#noteText { width: 100%; background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 10px;
+  padding: 10px; font: inherit; resize: vertical; }
+#noteColors { margin: 10px 0 4px; }
+#noteColors button { width: 34px; height: 34px; }
+.marks-filter button { padding: .4em .8em; font-size: .9rem; }
+.marks-filter button.sel { border-color: var(--accent); color: var(--accent); }
+#marksList { list-style: none; margin: 8px 0 0; padding: 0; max-height: 60vh; overflow: auto; }
+#marksList li { display: flex; gap: 8px; align-items: flex-start; border-bottom: 1px solid var(--line); padding: 10px 0; }
+#marksList li .go { flex: 1; text-align: left; background: none; border: none; padding: 0; min-width: 0; }
+#marksList li .go b { color: var(--dim); font-weight: normal; font-size: .8rem; margin-right: 6px; }
+#marksList li .go .t { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+#marksList li .go .n { display: block; margin-top: 6px; padding: 6px 8px; border-radius: 4px; color: #2b2410;
+  font-size: .9rem; white-space: pre-wrap; }
+#marksList li .del { background: none; border: none; color: var(--dim); padding: 4px 8px; }
+.empty { color: var(--dim); text-align: center; margin: 24px 0; }
+
+/* 읽기 화면의 책갈피 리본과 포스트잇 */
+#bmRibbon { position: absolute; top: calc(4px + env(safe-area-inset-top, 0px)); left: 14px; z-index: 6;
+  font-size: 26px; pointer-events: none; filter: drop-shadow(0 2px 3px rgba(0,0,0,.5)); }
+#postit {
+  position: absolute; top: calc(48px + env(safe-area-inset-top, 0px)); right: 12px; z-index: 6;
+  width: min(42vw, 220px); max-height: 30vh; overflow: hidden; text-align: left; white-space: pre-wrap;
+  padding: 10px 12px; border: none; border-radius: 2px 2px 2px 14px; color: #2b2410; font-size: .88rem; line-height: 1.4;
+  box-shadow: 0 6px 16px rgba(0,0,0,.45); transform: rotate(1.5deg); opacity: .93;
+  display: -webkit-box; -webkit-line-clamp: 7; -webkit-box-orient: vertical;
+}
+#postit[hidden] { display: none !important; }
 .menu-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
 .menu-head strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .menu-head button { background: none; border: none; font-size: 18px; }
@@ -234,6 +267,9 @@ body.dict-mode #stage { cursor: help; }
 #menu fieldset.dictsrc { border: 1px solid var(--line); border-radius: 10px; margin: 12px 0; padding: 4px 12px; }
 #menu fieldset.dictsrc legend { color: var(--dim); font-size: .85rem; padding: 0 4px; }
 #menu fieldset.dictsrc label { margin: 8px 0; }
+#gestureBox { min-width: 0; }
+#gestureBox label { white-space: nowrap; }
+#gestureBox select { flex: 0 1 58%; min-width: 0; }
 
 #dictSave { font-size: 1.25rem; color: var(--dim); }
 #dictSave.on { color: #f5d300; }
@@ -328,8 +364,8 @@ body.dict-mode #stage { cursor: help; }
   font-size: .85rem; color: #cfcbc3;
 }
 #myVoice.playing { color: #4fc3f7; border-color: #4fc3f7; }
-body:has(#fnbar:not([hidden])) #myVoice { bottom: calc(96px + var(--safe-b)); }
-@media (max-width: 720px) { body:has(#fnbar:not([hidden])) #myVoice { bottom: calc(150px + var(--safe-b)); } }
+/* 기능키 줄이 열리면 그 줄에 가리지 않게 화면 위쪽(책갈피 리본 아래)으로 */
+body:has(#fnbar:not([hidden])) #myVoice { bottom: auto; top: calc(52px + env(safe-area-inset-top, 0px)); }
 
 /* 원본 보기: 구절로 읽을 때 건너뛰는 쪽 번호·머리말 */
 #origContent p.skipped { opacity: .4; font-size: .8em; }
