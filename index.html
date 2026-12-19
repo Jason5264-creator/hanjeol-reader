@@ -164,15 +164,15 @@
   <!-- 원본 문서 화면 -->
   <section id="original" class="screen" hidden>
     <header>
-      <button id="origBack">← 읽기로</button>
+      <button id="origBack">←<span class="lbl"> 읽기로</span></button>
       <span id="origTitle"></span>
       <span class="zoom">
         <button id="origDim" title="PDF 쪽 어둡게/밝게" aria-label="PDF 쪽 어둡게">◐</button>
         <button id="origOut" aria-label="축소">−</button>
         <button id="origIn" aria-label="확대">+</button>
       </span>
-      <button id="origPdf" title="원본에 필기한 것을 함께 PDF 로 저장" aria-label="필기와 함께 PDF로 저장">⤓ PDF</button>
-      <button id="origExit" class="exit" title="이 문서 닫고 처음 화면으로">⏏ 나가기</button>
+      <button id="origPdf" title="원본에 필기한 것을 함께 PDF 로 저장" aria-label="필기와 함께 PDF로 저장">⤓<span class="lbl"> PDF</span></button>
+      <button id="origExit" class="exit" title="이 문서 닫고 처음 화면으로" aria-label="나가기">⏏<span class="lbl"> 나가기</span></button>
     </header>
     <div id="origWrap">
       <div id="origScroll"><div id="origContent"></div></div>
@@ -452,7 +452,7 @@
       <div class="row">
         <button type="button" id="mInkFile">🖍 필기 파일 (내보내기 · 불러오기)</button>
       </div>
-      <p class="ver">한절 리더 v0.15.0</p>
+      <p class="ver">한절 리더 v0.15.1</p>
     </form>
   </dialog>
 
