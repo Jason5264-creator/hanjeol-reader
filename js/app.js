@@ -2158,8 +2158,189 @@ function exportMarks(kind) {
   const base = `${(docTitle() || '한절 리더').replace(/[\\/:*?"<>|]/g, '_')} 모아보기`;
   if (kind === 'csv') saveFile(base + '.csv', marksAsCSV(list), 'text/csv;charset=utf-8');
   else if (kind === 'html') saveFile(base + '.html', marksAsHTML(list), 'text/html;charset=utf-8');
+  else if (kind === 'json') saveFile(base + '.json', marksAsJSON(list), 'application/json');
   else saveFile(base + '.txt', marksAsText(list), 'text/plain;charset=utf-8');
   toast(`${list.length}개를 파일로 저장했습니다`);
+}
+
+function marksAsJSON(list) {
+  return JSON.stringify({
+    app: 'hanjeol-marks', v: 1, doc: state.name, time: new Date().toISOString(),
+    items: list.map(e => ({ key: e.k, num: e.i + 1, text: state.verses[e.i].text, mark: e.mark || undefined, note: e.note, deco: e.deco })),
+  }, null, 1);
+}
+
+/* ---------- 모아보기 파일 다시 불러오기 ---------- */
+// 어느 형식이든 { num, text, key?, mark, note: {text, color}, deco: {line, lineColor, color, icon} } 목록으로 바꾼 뒤
+// 구절 글이 같은 것을 찾아 붙인다 (같은 글이 여러 번 나오면 번호가 가까운 쪽)
+
+const NOTE_NAME_TO_COLOR = { 노랑: '#ffe873', 분홍: '#ffb3c7', 연두: '#b8f0a8', 하늘: '#a8d8ff', 주황: '#ffd19a' };
+const DECO_NAME_TO_COLOR = { 노랑: '#ffe14d', 빨강: '#ff6b6b', 파랑: '#4fc3f7', 초록: '#69db7c', 분홍: '#f783ac', 보라: '#b197fc' };
+const lineFromName = n => (DECO_LINES.find(x => x[1] === n) || [null])[0];
+const normText = t => String(t || '').replace(/\s+/g, ' ').trim();
+
+function parseCSV(text) {
+  const rows = [];
+  let row = [], cell = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) {
+      if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; }
+      else cell += c;
+    } else if (c === '"') q = true;
+    else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') {
+      if (c === '\r' && text[i + 1] === '\n') i++;
+      row.push(cell); rows.push(row); row = []; cell = '';
+    } else cell += c;
+  }
+  if (cell || row.length) { row.push(cell); rows.push(row); }
+  return rows.filter(r => r.some(x => x !== ''));
+}
+
+// "#rrggbb" 로. rgb()/rgba() 면 가장 가까운 표시 색
+function toHexColor(css, palette) {
+  if (!css) return null;
+  if (/^#[0-9a-f]{6}$/i.test(css)) return css.toLowerCase();
+  const m = css.match(/rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/);
+  if (!m) return null;
+  const rgb = m.slice(1, 4).map(Number);
+  let best = null, bd = Infinity;
+  for (const h of palette) {
+    const d = hexRgb(h).reduce((s, v, i) => s + (v - rgb[i]) ** 2, 0);
+    if (d < bd) { bd = d; best = h; }
+  }
+  return best;
+}
+
+function decoFromWords(words) {
+  const d = {};
+  for (const w of words.split('·').map(x => x.trim()).filter(Boolean)) {
+    const m = w.match(/^(.+?)\((.+)\)$/);
+    if (m && m[1] === '색칠') d.color = DECO_NAME_TO_COLOR[m[2]] || null;
+    else if (m && lineFromName(m[1])) { d.line = lineFromName(m[1]); d.lineColor = DECO_NAME_TO_COLOR[m[2]] || DECO_COLORS[0]; }
+    else if (!/[가-힣A-Za-z0-9]/.test(w)) d.icon = w;
+  }
+  return d;
+}
+
+function parseMarksFile(name, text) {
+  text = text.replace(/^\ufeff/, '');
+  const ext = (name.match(/\.([a-z]+)$/i)?.[1] || '').toLowerCase();
+  // 백업 .json
+  if (ext === 'json' || text.trimStart().startsWith('{')) {
+    const data = JSON.parse(text);
+    if (data.app !== 'hanjeol-marks' || !Array.isArray(data.items)) throw new Error('한절 리더 모아보기 백업 파일이 아닙니다');
+    return { doc: data.doc, items: data.items };
+  }
+  // 웹 문서 .html
+  if (ext === 'html' || ext === 'htm' || /^\s*<!doctype html/i.test(text)) {
+    const dom = new DOMParser().parseFromString(text, 'text/html');
+    const items = [...dom.querySelectorAll('li')].map(li => {
+      const head = li.querySelector('.n')?.textContent || '';
+      const num = +(head.match(/(\d+)\s*$/)?.[1] || 0);
+      const icons = head.replace(/\d+\s*$/, '').replace('🔖', '').trim();
+      const sp = li.querySelector('.v span');
+      const st = sp?.style;
+      const deco = {};
+      if (st?.textDecorationStyle || /underline/.test(st?.textDecoration || '')) {
+        deco.line = st.textDecorationStyle || (st.textDecoration.match(/solid|wavy|double|dotted/) || ['solid'])[0];
+        deco.lineColor = toHexColor(st.textDecorationColor || (st.textDecoration.match(/(#[0-9a-f]{6}|rgba?\([^)]*\))/i) || [])[0], DECO_COLORS) || DECO_COLORS[0];
+      }
+      if (st?.backgroundColor || st?.background) deco.color = toHexColor(st.backgroundColor || st.background, DECO_COLORS);
+      if (icons) deco.icon = icons;
+      const nel = li.querySelector('.note');
+      const note = nel ? { text: nel.textContent.replace(/^📝\s*/, ''), color: toHexColor(nel.style.backgroundColor || nel.style.background, NOTE_COLORS) || NOTE_COLORS[0] } : null;
+      return { num, text: sp?.textContent || li.querySelector('.v')?.textContent || '', mark: head.includes('🔖'), note, deco };
+    });
+    return { doc: dom.querySelector('.date')?.textContent.split(' · ')[0], items };
+  }
+  // 표 .csv
+  if (ext === 'csv' || /^구절 번호,구절,/.test(text)) {
+    const rows = parseCSV(text);
+    const h = rows.shift() || [];
+    const col = n => h.indexOf(n);
+    const get = (r, n) => (col(n) >= 0 ? r[col(n)] || '' : '');
+    const items = rows.map(r => {
+      const deco = {};
+      const line = lineFromName(get(r, '줄'));
+      if (line) { deco.line = line; deco.lineColor = DECO_NAME_TO_COLOR[get(r, '줄 색')] || DECO_COLORS[0]; }
+      if (get(r, '색칠')) deco.color = DECO_NAME_TO_COLOR[get(r, '색칠')] || null;
+      if (get(r, '아이콘')) deco.icon = get(r, '아이콘');
+      const nt = get(r, '포스트잇');
+      return { num: +get(r, '구절 번호') || 0, text: get(r, '구절'), mark: !!get(r, '책갈피').trim(),
+        note: nt ? { text: nt, color: NOTE_NAME_TO_COLOR[get(r, '포스트잇 색')] || NOTE_COLORS[0] } : null, deco };
+    });
+    return { doc: rows[0] ? get(rows[0], '문서') : '', items };
+  }
+  // 글 .txt
+  const blocks = text.split(/\n\s*\n/);
+  const items = [];
+  for (const b of blocks) {
+    const lines = b.split('\n');
+    const m = lines[0].match(/^(🔖 )?(?:(\S+) )?(\d+)\. (.*)$/u);
+    if (!m) continue;
+    const it = { num: +m[3], text: m[4], mark: !!m[1], note: null, deco: {} };
+    if (m[2] && !/\d/.test(m[2])) it.deco.icon = m[2];
+    let noteLines = null;
+    for (const l of lines.slice(1)) {
+      if (l.startsWith('   ✨ ')) { Object.assign(it.deco, decoFromWords(l.slice(5))); noteLines = null; }
+      else if (l.startsWith('   📝 ')) noteLines = [l.slice(6)];
+      else if (noteLines && l.startsWith('      ')) noteLines.push(l.slice(6));
+      else if (!noteLines) it.text += ' ' + l.trim();     // 긴 구절이 여러 줄로 바뀐 경우
+      if (noteLines) it.note = { text: noteLines.join('\n'), color: NOTE_COLORS[0] };
+    }
+    items.push(it);
+  }
+  return { doc: blocks[0]?.split(' — ')[0], items };
+}
+
+function importMarks(parsed) {
+  const byText = new Map();
+  state.verses.forEach((v, i) => {
+    const t = normText(v.text);
+    if (!byText.has(t)) byText.set(t, []);
+    byText.get(t).push(i);
+  });
+  let ok = 0, miss = 0;
+  for (const it of parsed.items) {
+    let i = -1;
+    if (it.key) {
+      const j = verseIndexOf(it.key);
+      if (j >= 0 && normText(state.verses[j].text) === normText(it.text)) i = j;
+    }
+    if (i < 0) {
+      const cands = byText.get(normText(it.text)) || [];
+      if (cands.length) i = cands.reduce((a, b) => (Math.abs(b + 1 - it.num) < Math.abs(a + 1 - it.num) ? b : a));
+    }
+    if (i < 0) { miss++; continue; }
+    const k = verseKey(state.verses[i]);
+    if (it.mark) state.marks[k] = { time: Date.now() };
+    if (it.note?.text) state.notes[k] = { text: it.note.text, color: it.note.color || NOTE_COLORS[0], time: Date.now() };
+    const d = it.deco || {};
+    if (d.line || d.color || d.icon) {
+      const nd = { ...state.decos[k], ...Object.fromEntries(Object.entries(d).filter(([, v]) => v)) };
+      if (nd.line && !nd.lineColor) nd.lineColor = DECO_COLORS[0];
+      if (!nd.line) delete nd.lineColor;
+      state.decos[k] = nd;
+    }
+    ok++;
+  }
+  saveMarks(); saveNotes(); saveDecos();
+  renderMarks(); updateMarkBadges(); applyVerseDeco();
+  if (!ok && miss) toast('이 문서에서 맞는 구절을 하나도 찾지 못했습니다. 다른 문서의 목록인지 확인해 주세요', 4000);
+  else toast(`${ok}개를 불러왔습니다${miss ? ` (${miss}개는 이 문서에서 찾지 못함)` : ''}`, 3500);
+}
+
+async function importMarksFile(file) {
+  try {
+    const parsed = parseMarksFile(file.name, await file.text());
+    if (!parsed.items.length) { toast('불러올 항목이 없는 파일입니다'); return; }
+    importMarks(parsed);
+  } catch (err) {
+    console.error(err);
+    toast(err.message?.includes('한절') ? err.message : '이 파일을 읽을 수 없습니다', 3000);
+  }
 }
 
 function copyMarksList() {
@@ -2193,6 +2374,8 @@ function bindMarks() {
   document.querySelectorAll('.marks-filter [data-f]').forEach(b => { b.onclick = () => { marksFilter = b.dataset.f; renderMarks(); }; });
   $('marksCopy').onclick = copyMarksList;
   document.querySelectorAll('.marks-export [data-x]').forEach(b => { b.onclick = () => exportMarks(b.dataset.x); });
+  $('marksImport').onclick = () => $('marksInput').click();
+  $('marksInput').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importMarksFile(f); };
 }
 
 /* ---------- 줄 · 색깔 · 아이콘 표시 ---------- */

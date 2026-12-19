@@ -191,6 +191,12 @@
         <button type="button" data-x="txt" title="메모장 등에서 여는 글 파일">글 .txt</button>
         <button type="button" data-x="csv" title="엑셀·구글 시트에서 여는 표 파일">표 .csv</button>
         <button type="button" data-x="html" title="색·아이콘까지 보이는 웹 문서 (인쇄·PDF 저장 가능)">웹 문서 .html</button>
+        <button type="button" data-x="json" title="모든 정보를 그대로 담은 백업 (다시 불러오기에 가장 정확)">백업 .json</button>
+      </div>
+      <div class="row marks-export">
+        <span>📂 파일 불러오기</span>
+        <button type="button" id="marksImport" title="저장해 둔 모아보기 파일(.json .csv .txt .html)을 이 문서에 다시 붙이기">불러오기…</button>
+        <input type="file" id="marksInput" accept=".json,.csv,.txt,.html,.htm,application/json,text/csv,text/plain,text/html" hidden>
       </div>
       <ul id="marksList"></ul>
       <p id="marksEmpty" class="empty" hidden>아직 없습니다. 기능키 줄의 🔖 책갈피나 📝 포스트잇을 눌러 보세요.</p>
@@ -365,7 +371,7 @@
         <button type="button" id="mImport">필기 가져오기</button>
         <button type="button" id="mClearInk" class="danger">이 문서 필기 모두 지우기</button>
       </div>
-      <p class="ver">한절 리더 v0.11.1</p>
+      <p class="ver">한절 리더 v0.11.2</p>
     </form>
   </dialog>
 
