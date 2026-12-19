@@ -1,5 +1,6 @@
 // 문단 → 구절(문장) 나누기
 // mode: 'sentence' 문장 단위 / 'clause' 긴 문장은 쉼표 등에서 한 번 더 나눔
+import { placeFigures } from './figures.js';
 
 const segmenter = typeof Intl !== 'undefined' && Intl.Segmenter
   ? new Intl.Segmenter('ko', { granularity: 'sentence' })
@@ -130,12 +131,15 @@ export function isSkippedPara(para, opts = {}) {
 }
 
 // opts.skipNoteMarks: 본문 속 각주 번호를 빼고 읽기 (원본 보기에는 그대로 있음)
+// opts.figures: 그림·표 목록, opts.figMode: 'ref' 가리킨 곳 / 'inline' 원래 자리 / 'off' 표 글도 구절로(예전처럼)
 export function segmentDocument(paragraphs, mode = 'sentence', opts = {}) {
+  const figOn = opts.figures?.length && opts.figMode !== 'off';
   const skipNums = opts.skipPageNums !== false;
   const skipMarks = opts.skipNoteMarks !== false;
   const verses = [];
   paragraphs.forEach((para, p) => {
     if (isSkippedPara(para, opts)) return;
+    if (figOn && (para.table >= 0 || para.caption >= 0)) return;   // 표·그림 한 장으로 대신 보여 줌
     const work = skipMarks ? maskRanges(para.text, [...(para.notes || []), ...noteRanges(para.text)]) : para.text;
     let ranges = mergeFragments(work, sentenceRanges(work));
     if (mode === 'clause') ranges = ranges.flatMap(([s, e]) => splitClauses(work, s, e, 40));
@@ -148,5 +152,5 @@ export function segmentDocument(paragraphs, mode = 'sentence', opts = {}) {
       verses.push({ p, s, e, text });
     }
   });
-  return verses;
+  return figOn ? placeFigures(verses, opts.figures, opts.figMode) : verses;
 }

@@ -49,6 +49,7 @@ All gestures can be changed under ⚙ Settings → **Gestures**.
 - **📜 Full screen view**: the whole document as one scrolling page, with its own text size and ink.
 - **Bookmarks · sticky notes · marks** (underline, wavy, double, dotted lines, color fills, icons), collected in **📑 Collected**, exportable as `.txt`, `.csv`, `.html` or `.json` and importable again (files saved in either language).
 - **Ink**: highlighters, colored pencils, ballpoint and fountain pens, eraser (whole stroke / rubbed part), width and opacity sliders, straight solid / dashed / double lines, undo. Export and import ink files (`.json`).
+- **🖼 Pictures, photos and tables as one page**: each is shown whole as one verse with its caption, right after the paragraph that refers to it ("Figure 3", "Table 2", "그림 3" …) or in its original place. Tap ⤢ to enlarge; a 🖼 button on the referring verse opens it. Settings → Figures · tables. Word, PowerPoint, HWP and HWPX: pictures and tables (also pictures in table cells); PDF: pictures only.
 - **Copy · share** a verse with the document name.
 - **Skips page numbers, headers, footers and footnotes** while reading (can be turned off).
 - **Backgrounds**: preset or custom colors, brightness, and a background photo / watermark.

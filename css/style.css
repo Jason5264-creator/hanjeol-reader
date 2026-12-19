@@ -498,3 +498,51 @@ body.flow-on #menuBtn { background: rgba(30,30,34,.85); color: #ece8df; border-c
   .zoom { gap: 4px; } .zoom button { width: 36px; }
 }
 dialog#menu select { max-width: 62%; min-width: 0; text-overflow: ellipsis; }
+
+/* ---------- 그림 · 표 한 장 ---------- */
+#verse.is-fig { max-width: 100%; width: 100%; line-height: 1.4; }
+.fig-card { position: relative; margin: 0 auto; display: flex; flex-direction: column; align-items: center; gap: .5em; max-width: 100%; }
+.fig-card .fig-img {
+  display: block; max-width: 100%; max-height: calc(62vh * var(--figz, 1)); min-width: 40px; min-height: 40px;
+  object-fit: contain; background: #fff; border-radius: 6px; box-shadow: 0 4px 18px rgba(0,0,0,.45);
+}
+.fig-card figcaption { font-size: .55em; color: var(--dim); line-height: 1.45; text-align: center; max-width: 40em; }
+#verse .fig-card { padding-top: 44px; }
+#verse .fig-card.table { font-size: .5em; }
+#verse .fig-card.table figcaption { font-size: .95em; order: -1; }
+.fig-tbl { max-width: 100%; overflow: hidden; }
+.fig-table { border-collapse: collapse; margin: 0 auto; max-width: 100%; word-break: keep-all; overflow-wrap: anywhere; text-align: left; }
+.fig-table th, .fig-table td { border: 1px solid color-mix(in srgb, var(--fg) 35%, transparent); padding: .35em .6em; vertical-align: top; white-space: pre-line; }
+.fig-table th { background: color-mix(in srgb, var(--fg) 10%, transparent); font-weight: 600; }
+.fig-zoom {
+  position: absolute; top: 0; right: 0; z-index: 3; font-size: 18px; line-height: 1; padding: 7px 9px;
+  background: rgba(30,30,34,.85); color: #ece8df; border: 1px solid #3a3a40; border-radius: 999px;
+}
+#figRefs {
+  position: absolute; left: 12px; bottom: calc(52px + var(--safe-b)); z-index: 6;
+  display: flex; flex-direction: column-reverse; align-items: flex-start; gap: 6px; max-width: 60vw;
+}
+#figRefs button {
+  background: rgba(30,30,34,.85); border: 1px solid #3a3a40; border-radius: 999px; padding: 6px 12px;
+  font-size: .85rem; color: #cfcbc3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%;
+}
+#figRefs[hidden] { display: none; }
+body:has(#fnbar:not([hidden])) #figRefs { bottom: auto; top: calc(96px + env(safe-area-inset-top, 0px)); }
+body.flow-on #figRefs { display: none !important; }
+#figViewBody { flex: 1; overflow: auto; touch-action: pan-x pan-y; padding: 12px; background: #14161a; }
+#figViewBody .fig-card { margin: 0; align-items: flex-start; min-width: 100%; }
+#figViewBody .fig-card .fig-img { max-height: none; width: 100%; max-width: none; box-shadow: none; }
+#figViewBody .fig-card.table { color: #ece8df; --fg: #ece8df; }
+#figViewBody .fig-tbl { overflow: visible; width: 100%; }
+#figViewBody .fig-table { width: 100%; }
+#figView .help-head button { min-width: 40px; }
+#figViewTitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 화면가득 보기 · 원본 보기 속 그림·표 */
+#flowText .fv.fig { display: block; margin: 1.2em 0; font-size: .85em; }
+#flowText .fv.fig .fig-img { max-height: 70vh; }
+#flowText .fv.fig.cur { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 6px; }
+#origContent .ofig { margin: 1em 0; font-size: .9em; }
+#origContent .ofig .fig-img { max-height: 60vh; box-shadow: none; }
+#origContent .ofig.cur { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+.fig-table .cell-img { display: block; max-width: 100%; max-height: 14em; margin: .2em auto; background: #fff; border-radius: 3px; }
+#figViewBody .fig-card { max-width: none; }

@@ -7,6 +7,7 @@
 
 import { tl } from './i18n.js';
 import { isPageNumber } from './segment.js';
+import { finalizeFigures } from './figures.js';
 
 const PDFJS_BASE = new URL('../vendor/pdfjs/', import.meta.url).href;
 let pdfjsLib = null;
@@ -110,7 +111,9 @@ async function parsePdf(buf) {
 
   const paragraphs = [];
   const pageItems = [];
+  const figures = [];
   for (let pn = 1; pn <= pdf.numPages; pn++) {
+    const pageStart = paragraphs.length;
     const page = await pdf.getPage(pn);
     const tc = await page.getTextContent();
     const items = tc.items.filter(it => typeof it.str === 'string');
@@ -164,7 +167,10 @@ async function parsePdf(buf) {
           else if (cur && !/[\s-]$/.test(cur.text)) cur.text += ' ';
         }
       }
-      if (!cur) cur = z === 'body' ? { text: '', page: pn, spans: [] } : { text: '', page: pn, spans: [], margin: z };
+      if (!cur) {
+        cur = z === 'body' ? { text: '', page: pn, spans: [] } : { text: '', page: pn, spans: [], margin: z };
+        cur._top = it.transform[5] + h;   // 문단 첫 줄 위쪽 (쪽 좌표, 아래가 0)
+      }
       // 각주 내용 판별용: 글자 크기, 쪽 안의 높이(아래=0 ~ 위=1)
       (cur._h ||= []).push(h);
       cur._y = (it.transform[5] - y0) / H;
@@ -174,12 +180,63 @@ async function parsePdf(buf) {
       prev = it;
     }
     flush();
+    // 쪽 속 그림: 그 그림 위쪽보다 아래에서 시작하는 첫 본문 문단 앞에
+    if (pdf.numPages <= 400) {
+      try {
+        const W = vb[2] - vb[0];
+        const rects = pdfImageRects(await page.getOperatorList(), lib.OPS)
+          .filter(([x0, ry0, x1, y1]) => {
+            const w = x1 - x0, h = y1 - ry0;
+            return w >= W * 0.12 && h >= H * 0.06 && w * h < W * H * 0.85;
+          })
+          .sort((a, b) => b[3] - a[3]);
+        for (const rect of rects) {
+          let at = paragraphs.length;
+          for (let k = pageStart; k < paragraphs.length; k++) {
+            const q = paragraphs[k];
+            if (!q.margin && q._top != null && q._top < rect[3] - 2) { at = k; break; }
+          }
+          figures.push({ kind: 'image', pdf: { page: pn, rect }, at, page: pn });
+        }
+      } catch { /* 그림 없이 */ }
+    }
     page.cleanup();
   }
   markPageFurniture(paragraphs, pdf.numPages);
   markPdfFootnotes(paragraphs);
-  for (const p of paragraphs) { delete p._h; delete p._y; }
-  return { kind: 'pdf', paragraphs, pdf, pageItems };
+  for (const p of paragraphs) { delete p._h; delete p._y; delete p._top; }
+  figures.sort((a, b) => a.at - b.at || a.page - b.page);
+  return { kind: 'pdf', paragraphs, pdf, pageItems, figures: finalizeFigures(paragraphs, figures) };
+}
+
+// 쪽에 그려지는 그림들의 자리 [x0, y0, x1, y1] (쪽 좌표). 겹치는 것(잘게 나뉜 그림)은 하나로
+function pdfImageRects(ops, OPS) {
+  const mul = (m, n) => [m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1], m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+    m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5]];
+  let ctm = [1, 0, 0, 1, 0, 0];
+  const stack = [];
+  const rects = [];
+  const paint = new Set([OPS.paintImageXObject, OPS.paintInlineImageXObject, OPS.paintJpegXObject, OPS.paintImageXObjectRepeat].filter(x => x != null));
+  for (let i = 0; i < ops.fnArray.length; i++) {
+    const fn = ops.fnArray[i], args = ops.argsArray[i];
+    if (fn === OPS.save) stack.push(ctm);
+    else if (fn === OPS.restore) ctm = stack.pop() || ctm;
+    else if (fn === OPS.transform) ctm = mul(ctm, args);
+    else if (fn === OPS.paintFormXObjectBegin) { stack.push(ctm); if (Array.isArray(args?.[0]) && args[0].length === 6) ctm = mul(ctm, args[0]); }
+    else if (fn === OPS.paintFormXObjectEnd) ctm = stack.pop() || ctm;
+    else if (paint.has(fn)) {
+      const pts = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => [ctm[0] * x + ctm[2] * y + ctm[4], ctm[1] * x + ctm[3] * y + ctm[5]]);
+      const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+      rects.push([Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]);
+    }
+  }
+  const out = [];
+  for (const r of rects) {
+    const hit = out.find(o => r[0] < o[2] + 2 && r[2] > o[0] - 2 && r[1] < o[3] + 2 && r[3] > o[1] - 2);
+    if (hit) { hit[0] = Math.min(hit[0], r[0]); hit[1] = Math.min(hit[1], r[1]); hit[2] = Math.max(hit[2], r[2]); hit[3] = Math.max(hit[3], r[3]); }
+    else out.push([...r]);
+  }
+  return out;
 }
 
 // 쪽 가장자리 문단 중 쪽 번호 → skip:'pagenum', 여러 쪽에 되풀이되는 머리말·꼬리말 → skip:'header'
@@ -279,11 +336,87 @@ function inFootnote(el) {
   return false;
 }
 
-function xmlParagraphs(xml, page) {
+// 가장 바깥 표 (표 안의 표는 그 칸의 글로 본다)
+function outerTable(el) {
+  let t = null;
+  for (let n = el.parentNode; n && n.nodeType === 1; n = n.parentNode) if (n.localName === 'tbl') t = n;
+  return t;
+}
+const ownedBy = (el, tbl) => { for (let n = el.parentNode; n && n.nodeType === 1; n = n.parentNode) if (n.localName === 'tbl') return n === tbl; return false; };
+const attrNum = (el, ...names) => { for (const a of names) { const v = el?.getAttribute(a); if (v != null && v !== '') return +v; } return null; };
+const childByName = (el, name) => [...(el?.children || [])].find(c => c.localName === name);
+
+// 표 → [[{ t, cs, rs }]] (docx · hwpx · pptx 모두 tr / tc)
+function xmlTableRows(tbl, tcs) {
+  const grid = [];
+  const rows = [...tbl.getElementsByTagName('*')].filter(e => e.localName === 'tr' && ownedBy(e, tbl));
+  const above = [];   // docx 세로 병합: 열 → 위 칸
+  rows.forEach((tr, r) => {
+    const row = [];
+    let col = 0;
+    for (const tc of [...tr.children].filter(c => c.localName === 'tc')) {
+      const texts = [...tc.getElementsByTagName('*')].filter(e => e.localName === 'p').map(p => paraText(p).replace(/[ \t\u00a0]+/g, ' ').trim()).filter(Boolean);
+      const t = texts.join('\n');
+      const tcPr = childByName(tc, 'tcPr');
+      const span = childByName(tc, 'cellSpan');      // hwpx
+      const addr = childByName(tc, 'cellAddr');      // hwpx
+      let cs = attrNum(childByName(tcPr, 'gridSpan'), 'w:val', 'val') || attrNum(span, 'colSpan') || attrNum(tc, 'gridSpan') || 1;
+      let rs = attrNum(span, 'rowSpan') || attrNum(tc, 'rowSpan') || 1;
+      if (tc.getAttribute('hMerge') === '1' || tc.getAttribute('vMerge') === '1') { col += cs; continue; }   // pptx 병합된 칸
+      const vm = childByName(tcPr, 'vMerge');
+      if (vm && !/restart/i.test(vm.getAttribute('w:val') || vm.getAttribute('val') || '')) {
+        if (above[col]) above[col].rs = (above[col].rs || 1) + 1;   // docx: 위 칸에 합침
+        col += cs; continue;
+      }
+      const cell = { t, cs, rs };
+      tcs?.set(tc, cell);
+      const c0 = addr ? attrNum(addr, 'colAddr') ?? col : col;
+      const r0 = addr ? attrNum(addr, 'rowAddr') ?? r : r;
+      (grid[r0] ||= []).push({ cell, c: c0 });
+      if (vm) above[col] = cell;
+      else above[col] = null;
+      col += cs;
+    }
+  });
+  // 칸 객체를 그대로 두어야 나중에 그림을 붙일 수 있다
+  return grid.map(row => (row || []).sort((a, b) => a.c - b.c).map(x => { const c = x.cell; return c; }));
+}
+
+// figs 가 주어지면 그림·표를 모은다: 그림은 { kind:'image', ref, at }, 표는 { kind:'table', rows, paras, at }
+function xmlParagraphs(xml, page, figs) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const out = [];
+  const tables = new Map();
   for (const el of doc.getElementsByTagName('*')) {
-    if (el.localName !== 'p') continue;
+    const ln = el.localName;
+    if (figs && ln === 'tbl' && !outerTable(el)) {
+      const tcs = new Map();
+      const f = { kind: 'table', rows: xmlTableRows(el, tcs), paras: [], at: out.length, page, _tcs: tcs };
+      tables.set(el, f);
+      figs.push(f);
+      continue;
+    }
+    if (figs && (ln === 'blip' || ln === 'img')) {
+      const ref = el.getAttribute('r:embed') || el.getAttribute('binaryItemIDRef');
+      let inPic = false, bad = false;
+      for (let n = el.parentNode; n && n.nodeType === 1; n = n.parentNode) {
+        if (n.localName === 'pic') inPic = true;
+        if (n.localName === 'Fallback') bad = true;
+      }
+      if (!ref || !inPic || bad) continue;
+      const tb = outerTable(el);
+      if (tb) {
+        // 표 칸 속 그림: 그 칸에 붙인다
+        const f = tables.get(tb);
+        let tc = null;
+        for (let n = el.parentNode; n && n.nodeType === 1; n = n.parentNode) if (n.localName === 'tc' && f?._tcs.has(n)) { tc = n; break; }
+        if (tc) (f._tcs.get(tc).refs ||= []).push(ref);
+        continue;
+      }
+      figs.push({ kind: 'image', ref, at: out.length, page });
+      continue;
+    }
+    if (ln !== 'p') continue;
     const notes = [];
     const raw = paraText(el, notes);
     // 공백 정리 (각주 번호 위치도 함께 옮김)
@@ -300,9 +433,50 @@ function xmlParagraphs(xml, page) {
     const para = page ? { text: trimmed, page } : { text: trimmed };
     if (notes.length) para.notes = notes.map(([a, b]) => [map[a], Math.min(map[b], trimmed.length)]).filter(([a, b]) => b > a);
     if (inFootnote(el)) para.skip = 'footnote';
+    const tb = figs && outerTable(el);
+    if (tb && tables.has(tb)) { tables.get(tb).paras.push(out.length); para.table = -1; }
     out.push(para);
   }
   return out;
+}
+
+const IMG_TYPES = { png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', bmp: 'image/bmp', webp: 'image/webp', svg: 'image/svg+xml' };
+
+// 그림 바이트 → 화면에 쓸 주소. 아주 작은 그림(글머리 기호·아이콘)과 열 수 없는 그림은 null
+async function imageURL(bytes, ext, inCell = false) {
+  const mime = IMG_TYPES[(ext || '').toLowerCase()] || sniffImage(bytes);
+  if (!mime || bytes.length < 60) return null;
+  const blob = new Blob([bytes], { type: mime });
+  if (mime !== 'image/svg+xml') {
+    try {
+      const bm = await createImageBitmap(blob);
+      const small = inCell ? Math.max(bm.width, bm.height) < 24 : Math.max(bm.width, bm.height) < 64 || bm.width * bm.height < 64 * 48;
+      bm.close?.();
+      if (small) return null;
+    } catch { return null; }
+  }
+  return URL.createObjectURL(blob);
+}
+
+function sniffImage(b) {
+  if (b[0] === 0xff && b[1] === 0xd8) return 'image/jpeg';
+  if (b[0] === 0x89 && b[1] === 0x50) return 'image/png';
+  if (b[0] === 0x47 && b[1] === 0x49) return 'image/gif';
+  if (b[0] === 0x42 && b[1] === 0x4d) return 'image/bmp';
+  return null;
+}
+
+function relsMap(xml, base) {
+  const m = new Map();
+  if (!xml) return m;
+  const d = new DOMParser().parseFromString(xml, 'application/xml');
+  for (const r of d.getElementsByTagName('*')) {
+    if (r.localName !== 'Relationship') continue;
+    const target = r.getAttribute('Target') || '';
+    if (r.getAttribute('TargetMode') === 'External') continue;
+    m.set(r.getAttribute('Id'), new URL(target, 'zip:/' + base).pathname.replace(/^\//, ''));
+  }
+  return m;
 }
 
 const byNumber = re => (a, b) => (+a.match(re)[1]) - (+b.match(re)[1]);
@@ -312,21 +486,72 @@ async function parseZipXml(buf, kind) {
   const zip = await window.JSZip.loadAsync(buf);
   const names = Object.keys(zip.files);
   const paragraphs = [];
+  const figures = [];
+  const text = n => zip.file(n)?.async('string');
+  // 한 부분(문서 · 구역 · 슬라이드)을 읽고, 그림 열쇠를 파일 경로로
+  const addPart = async (xml, page, resolve) => {
+    const figs = [];
+    const paras = xmlParagraphs(xml, page, figs);
+    for (const f of figs) {
+      f.at += paragraphs.length;
+      if (f.paras) f.paras = f.paras.map(p => p + paragraphs.length);
+      if (f.kind === 'table') {
+        for (const cell of f._tcs.values()) {
+          for (const ref of cell.refs || []) {
+            const path = resolve(ref), file = path && zip.file(path);
+            if (!file) continue;
+            try {
+              const src = await imageURL(await file.async('uint8array'), path.split('.').pop(), true);
+              if (src) (cell.imgs ||= []).push(src);
+            } catch { /* 빼고 */ }
+          }
+          delete cell.refs;
+        }
+        delete f._tcs;
+      }
+      if (f.kind === 'image') {
+        const path = resolve(f.ref);
+        delete f.ref;
+        const file = path && zip.file(path);
+        if (!file) continue;
+        try { f.src = await imageURL(await file.async('uint8array'), path.split('.').pop()); } catch { f.src = null; }
+        if (!f.src) continue;
+      }
+      figures.push(f);
+    }
+    paragraphs.push(...paras);
+  };
   if (kind === 'docx') {
     const f = zip.file('word/document.xml');
     if (!f) throw new Error(tl('docx 안에 word/document.xml 이 없습니다.'));
-    paragraphs.push(...xmlParagraphs(await f.async('string')));
+    const rels = relsMap(await text('word/_rels/document.xml.rels'), 'word/document.xml');
+    await addPart(await f.async('string'), undefined, id => rels.get(id));
   } else if (kind === 'hwpx') {
     const re = /^Contents\/section(\d+)\.xml$/i;
     const secs = names.filter(n => re.test(n)).sort(byNumber(re));
     if (!secs.length) throw new Error(tl('hwpx 안에서 본문(Contents/section*.xml)을 찾지 못했습니다.'));
-    for (const n of secs) paragraphs.push(...xmlParagraphs(await zip.file(n).async('string'), +n.match(re)[1] + 1));
+    // 그림 열쇠(image1) → BinData/image1.png : content.hpf 의 목록에서
+    const items = new Map();
+    const hpf = await text(names.find(n => /content\.hpf$/i.test(n)) || 'Contents/content.hpf');
+    if (hpf) {
+      const d = new DOMParser().parseFromString(hpf, 'application/xml');
+      for (const it of d.getElementsByTagName('*')) if (it.localName === 'item') items.set(it.getAttribute('id'), it.getAttribute('href'));
+    }
+    const find = id => {
+      const href = items.get(id);
+      if (href && zip.file(href)) return href;
+      return names.find(n => new RegExp(`^BinData/${id}\\.`, 'i').test(n)) || null;
+    };
+    for (const n of secs) await addPart(await zip.file(n).async('string'), +n.match(re)[1] + 1, find);
   } else if (kind === 'pptx') {
     const re = /^ppt\/slides\/slide(\d+)\.xml$/i;
     const slides = names.filter(n => re.test(n)).sort(byNumber(re));
-    for (const n of slides) paragraphs.push(...xmlParagraphs(await zip.file(n).async('string'), +n.match(re)[1]));
+    for (const n of slides) {
+      const rels = relsMap(await text(n.replace(/slides\/(slide\d+\.xml)$/i, 'slides/_rels/$1.rels')), n);
+      await addPart(await zip.file(n).async('string'), +n.match(re)[1], id => rels.get(id));
+    }
   }
-  return { kind, paragraphs };
+  return { kind, paragraphs, figures: finalizeFigures(paragraphs, figures) };
 }
 
 /* ---------------- HWP 5.x (한글 바이너리) ---------------- */
@@ -352,6 +577,12 @@ async function inflateRaw(u8) {
       total += value.length;
     }
   } catch (e) {
+    // 압축 끝 뒤에 군더더기가 붙은 스트림: 브라우저가 남은 출력을 버리므로 순수 JS로 다시 푼다
+    try {
+      const r = window.CFB?.utils?._inflateRaw?.(u8);
+      const o = r && (r.length != null && !Array.isArray(r) ? r : r[0]);
+      if (o && o.length > total) return o instanceof Uint8Array ? o : new Uint8Array(o);
+    } catch {}
     if (!total) throw new Error(tl('HWP 본문 압축을 풀지 못했습니다: ') + e.message);
   }
   const out = new Uint8Array(total);
@@ -363,6 +594,11 @@ async function inflateRaw(u8) {
 const HWPTAG_PARA_HEADER = 66;
 const HWPTAG_PARA_TEXT = 67;
 const HWPTAG_CTRL_HEADER = 71;
+const HWPTAG_LIST_HEADER = 72;
+const HWPTAG_SHAPE_PICTURE = 85;
+const HWPTAG_BIN_DATA = 18;
+const CTRL_TABLE = 0x74626c20;   // 'tbl '
+const CTRL_GSO = 0x67736f20;     // 'gso ' 그리기 개체 (그림 포함)
 // 그 안의 문단을 구절로 읽지 않을 컨트롤: 각주·미주 → 'footnote', 머리말·꼬리말 → 'header'
 const HWP_SKIP_CTRL = new Map([
   [0x666e2020, 'footnote'], // 'fn  ' 각주
@@ -413,7 +649,30 @@ async function parseHwp(buf) {
   const secNames = Object.keys(streams).filter(n => re.test(n)).sort(byNumber(re));
   if (!secNames.length) throw new Error(tl('HWP 본문(BodyText)을 찾지 못했습니다.'));
 
+  // 그림 파일 이름(BinData/BIN0001.jpg)의 확장자: DocInfo 의 BIN_DATA 목록에서
+  const binExt = new Map();
+  if (streams['DocInfo']) {
+    try {
+      let d = new Uint8Array(streams['DocInfo'].content);
+      if (compressed) d = await inflateRaw(d);
+      const v = new DataView(d.buffer, d.byteOffset, d.byteLength);
+      for (let o = 0; o + 4 <= d.length;) {
+        const hd = v.getUint32(o, true); o += 4;
+        let size = hd >>> 20;
+        if (size === 0xfff) { size = v.getUint32(o, true); o += 4; }
+        if ((hd & 0x3ff) === HWPTAG_BIN_DATA && size >= 6 && (v.getUint16(o, true) & 0xf) === 1) {
+          const id = v.getUint16(o + 2, true), n = v.getUint16(o + 4, true);
+          let ext = '';
+          for (let k = 0; k < n && o + 6 + k * 2 + 1 < d.length; k++) ext += String.fromCharCode(v.getUint16(o + 6 + k * 2, true));
+          binExt.set(id, ext);
+        }
+        o += size;
+      }
+    } catch { /* 그림 없이 */ }
+  }
+
   const paragraphs = [];
+  const figures = [];
   for (const name of secNames) {
     const secNo = +name.match(re)[1] + 1;
     let u8 = new Uint8Array(streams[name].content);
@@ -424,10 +683,20 @@ async function parseHwp(buf) {
     let ctrlLevel = -1;   // 각주·머리말 등 컨트롤의 레코드 깊이 (그 아래 문단들이 그 내용)
     let ctrlKind = null;
     let paraSkip = null;
+    let tbl = null;       // 지금 읽는 표 { level, fig, cell }
+    let pic = null;       // 그리기 개체(gso) 안에서 그림을 기다리는 중 { level }
     const flush = () => {
       if (text !== null) {
         const t = text.replace(/[ \t\u00a0]+/g, ' ').trim();
-        if (t) paragraphs.push(paraSkip ? { text: t, page: secNo, skip: paraSkip } : { text: t, page: secNo });
+        if (t) {
+          const para = paraSkip ? { text: t, page: secNo, skip: paraSkip } : { text: t, page: secNo };
+          if (tbl) {
+            para.table = -1;
+            tbl.fig.paras.push(paragraphs.length);
+            if (tbl.cell) tbl.cell.t += (tbl.cell.t ? '\n' : '') + t;
+          }
+          paragraphs.push(para);
+        }
       }
       text = null;
     };
@@ -438,10 +707,33 @@ async function parseHwp(buf) {
       if (size === 0xfff) { size = dv.getUint32(off, true); off += 4; }
       if (off + size > u8.length) break;
       const level = (hdr >>> 10) & 0x3ff;
+      if (tbl && level <= tbl.level) { flush(); tbl = null; }
+      if (pic && level <= pic.level) pic = null;
       if (ctrlLevel >= 0 && level <= ctrlLevel) { ctrlLevel = -1; ctrlKind = null; }
       if (tag === HWPTAG_CTRL_HEADER && size >= 4 && ctrlLevel < 0) {
-        const kind = HWP_SKIP_CTRL.get(dv.getUint32(off, true));
+        const id = dv.getUint32(off, true);
+        const kind = HWP_SKIP_CTRL.get(id);
         if (kind) { ctrlLevel = level; ctrlKind = kind; }
+        else if (id === CTRL_TABLE && !tbl) {
+          flush();
+          const fig = { kind: 'table', cells: [], paras: [], at: paragraphs.length, page: secNo };
+          figures.push(fig);
+          tbl = { level, fig, cell: null };
+        } else if (id === CTRL_GSO && !pic) {
+          if (tbl) pic = { level, cell: tbl.cell };   // 표 칸 속 그림
+          else { flush(); pic = { level }; }
+        }
+      }
+      if (tag === HWPTAG_LIST_HEADER && tbl && level === tbl.level + 1 && size >= 16) {
+        flush();
+        tbl.cell = { t: '', c: dv.getUint16(off + 8, true), r: dv.getUint16(off + 10, true), cs: dv.getUint16(off + 12, true) || 1, rs: dv.getUint16(off + 14, true) || 1 };
+        tbl.fig.cells.push(tbl.cell);
+      }
+      if (tag === HWPTAG_SHAPE_PICTURE && pic && size >= 73) {
+        const bin = dv.getUint16(off + 71, true);
+        if (pic.cell) (pic.cell.bins ||= []).push(bin);
+        else if (!tbl) figures.push({ kind: 'image', bin, at: paragraphs.length, page: secNo });
+        pic = null;
       }
       if (tag === HWPTAG_PARA_HEADER) { flush(); text = ''; paraSkip = ctrlLevel >= 0 ? ctrlKind : null; }
       else if (tag === HWPTAG_PARA_TEXT) text = (text || '') + hwpParaText(u8, off, size);
@@ -449,7 +741,38 @@ async function parseHwp(buf) {
     }
     flush();
   }
-  return { kind: 'hwp', paragraphs };
+  // 그림 번호 → 주소
+  const loadBin = async (bin, inCell) => {
+    const hex = bin.toString(16).toUpperCase().padStart(4, '0');
+    const ext = binExt.get(bin);
+    const key = (ext && streams[`BinData/BIN${hex}.${ext}`] ? `BinData/BIN${hex}.${ext}` : null)
+      || Object.keys(streams).find(n => new RegExp(`^BinData/BIN${hex}\\.`, 'i').test(n));
+    if (!key) return null;
+    let bytes = new Uint8Array(streams[key].content);
+    try {
+      if (!sniffImage(bytes)) bytes = await inflateRaw(bytes);
+      return await imageURL(bytes, key.split('.').pop(), inCell);
+    } catch { return null; }
+  };
+  // 표 칸 → 줄
+  const out = [];
+  for (const f of figures) {
+    if (f.kind === 'table') {
+      const rows = [];
+      for (const c of f.cells) {
+        for (const bin of c.bins || []) { const src = await loadBin(bin, true); if (src) (c.imgs ||= []).push(src); }
+        (rows[c.r] ||= []).push(c);
+      }
+      f.rows = Array.from(rows, r => (r || []).sort((a, b) => a.c - b.c).map(({ t, cs, rs, imgs }) => (imgs ? { t, cs, rs, imgs } : { t, cs, rs })));
+      delete f.cells;
+      out.push(f);
+      continue;
+    }
+    f.src = await loadBin(f.bin, false);
+    delete f.bin;
+    if (f.src) out.push(f);
+  }
+  return { kind: 'hwp', paragraphs, figures: finalizeFigures(paragraphs, out) };
 }
 
 /* ---------------- PDF 원본 보기용 도우미 ---------------- */

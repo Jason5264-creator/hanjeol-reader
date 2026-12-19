@@ -133,6 +133,7 @@
     </div>
     <div id="heard" hidden></div>
     <button id="myVoice" hidden>🎧 내 목소리</button>
+    <div id="figRefs" hidden></div>
 
     <!-- 기능키 줄: 기본은 톡톡 치면 나타남 (손가락 동작 설정) -->
     <div id="fnbar" hidden>
@@ -442,6 +443,13 @@
       <label class="check"><input type="checkbox" id="sSkipNums"> 쪽 번호·머리말·꼬리말은 건너뛰고 읽기</label>
       <label class="check"><input type="checkbox" id="sSkipMarks"> 본문 속 각주 번호(¹, [3], 1) 등)는 빼고 읽기</label>
       <label class="check"><input type="checkbox" id="sSkipNotes"> 각주·미주 내용은 건너뛰고 읽기</label>
+      <label>그림·표
+        <select id="sFigMode">
+          <option value="ref">한 장으로 · 본문이 가리킨 곳에</option>
+          <option value="inline">한 장으로 · 문서 속 원래 자리에</option>
+          <option value="off">보여 주지 않기 (표 글은 구절로 읽기)</option>
+        </select>
+      </label>
       <fieldset id="gestureBox" class="dictsrc">
         <legend>손가락 동작 (읽기 화면)</legend>
         <div class="row"><button type="button" id="gestureReset">처음 설정으로</button>
@@ -490,7 +498,7 @@
       <div class="row">
         <button type="button" id="mHelp">❓ 도움말</button>
       </div>
-      <p class="ver">한절 리더 v0.16.0</p>
+      <p class="ver">한절 리더 v0.17.0</p>
     </form>
   </dialog>
 
@@ -507,6 +515,18 @@
     <div id="dictBody"></div>
     <div id="dictLinks"></div>
   </div>
+
+  <dialog id="figView" class="help-dialog">
+    <div class="help-head">
+      <strong id="figViewTitle"></strong>
+      <span class="grow"></span>
+      <button type="button" id="figViewOut" aria-label="축소">−</button>
+      <button type="button" id="figViewFit" title="화면에 맞추기"><span id="figViewPct">100%</span></button>
+      <button type="button" id="figViewIn" aria-label="확대">+</button>
+      <button type="button" id="figViewClose" aria-label="닫기">✕</button>
+    </div>
+    <div id="figViewBody"></div>
+  </dialog>
 
   <dialog id="helpDialog" class="help-dialog">
     <div class="help-head">
