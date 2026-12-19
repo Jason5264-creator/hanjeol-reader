@@ -394,3 +394,21 @@ body:has(#fnbar:not([hidden])) #myVoice { bottom: auto; top: calc(52px + env(saf
 }
 body.has-photo #verse { text-shadow: 0 0 3px var(--bg), 0 0 10px var(--bg); }  /* 사진 위에서도 글자가 읽히게 */
 #menu .row.photo span { margin-right: auto; }
+
+/* ---------- 줄 · 색깔 · 아이콘 표시 ---------- */
+.deco-sec { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
+.deco-sec > span { flex: none; width: 3.2em; color: var(--dim); font-size: .9rem; }
+.deco-row { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; }
+.deco-row button { min-width: 40px; height: 40px; padding: 0 8px; border-radius: 10px; font-size: 18px; }
+.deco-row button.sel { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+#decoLines button { font-size: 15px; text-underline-offset: .25em; text-decoration-thickness: 2px; }
+.deco-row button.none { font-size: 13px; color: var(--dim); }
+#verseIcon { position: absolute; top: calc(6px + env(safe-area-inset-top, 0px)); left: 52px; z-index: 6;
+  background: none; border: none; padding: 0 4px; font-size: 28px; line-height: 1.1; }
+#verseIcon[hidden] { display: none !important; }
+#decoHL { position: absolute; inset: 0; z-index: 1; pointer-events: none; }
+#decoHL div { position: absolute; border-radius: 3px; }
+#origContent .oicon { cursor: pointer; margin-right: .15em; }
+#origContent .page .oicon { position: absolute; z-index: 2; font-size: 18px; line-height: 1; }
+.page .dl { position: absolute; pointer-events: none; border-bottom-width: 3px; }
+#marksList li .go .t.deco { text-underline-offset: .25em; text-decoration-thickness: 2px; }

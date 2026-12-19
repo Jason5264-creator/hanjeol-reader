@@ -44,6 +44,7 @@ const state = {
   ink: {},          // { "p:s": [strokes] }
   marks: {},        // 책갈피 { "p:s": { time } }
   notes: {},        // 포스트잇 { "p:s": { text, color, time } }
+  decos: {},        // 표시 { "p:s": { line, lineColor, color, icon } }
   undo: [],         // 되돌리기용: 획을 넣은 구절 키
   drawMode: false,
   fnbar: false,     // 기능키 줄
@@ -92,7 +93,7 @@ function syncBackGuard() {
 }
 
 function backStep() {
-  for (const d of ['menu', 'noteDialog', 'marksDialog']) if ($(d).open) { $(d).close(); return; }
+  for (const d of ['menu', 'noteDialog', 'marksDialog', 'decoDialog']) if ($(d).open) { $(d).close(); return; }
   if (!$('dictSheet').hidden || state.dictMode) { setDictMode(false); closeDict(); clearWordHL(); return; }
   if (state.drawMode) { setDrawMode(false); return; }
   if (state.screen === 'original') { closeOriginal(); return; }
@@ -192,6 +193,7 @@ function startDoc(doc, id, name) {
   state.ink = store.load('ink:' + id, {});
   state.marks = store.load('marks:' + id, {});
   state.notes = store.load('notes:' + id, {});
+  state.decos = store.load('decos:' + id, {});
   rec.keys = new Set();
   store.recordingKeys(id).then(keys => { if (state.id === id) { rec.keys = keys; updateMyVoiceChip(); } });
   state.undo = [];
@@ -237,6 +239,7 @@ function showVerse(i, dir = 0) {
     state.idx = i;
     const v = state.verses[i];
     renderVerseText(el, v.text);
+    applyVerseDeco();
     renderContext();
     $('scroller').scrollTop = 0;
     $('count').textContent = `${i + 1} / ${n}`;
@@ -316,6 +319,7 @@ function syncInkFrame() {
   ink.setFrame($('verse').getBoundingClientRect(), em);
   ink.redraw();
   drawSpeechHL();
+  drawDecoHL();
 }
 
 /* ================= 읽어주기 · 내가 읽기 ================= */
@@ -1054,7 +1058,7 @@ function readerContext() {
 
 function refreshVerseText() {
   const v = state.verses[state.idx];
-  if (state.screen === 'reader' && v) { renderVerseText($('verse'), v.text); syncInkFrame(); }
+  if (state.screen === 'reader' && v) { renderVerseText($('verse'), v.text); applyVerseDeco(); syncInkFrame(); }
 }
 
 /* ================= 단어장 화면 ================= */
@@ -1421,6 +1425,7 @@ const ACTIONS = {
   marks:    ['책갈피·포스트잇 모아보기', () => openMarks()],
   copy:     ['구절 복사', () => copyVerse()],
   share:    ['구절 보내기', () => shareVerse()],
+  deco:     ['표시 남기기 (줄·색·아이콘)', () => openDeco()],
   exit:     ['나가기 (문서 닫기)', () => exitDocument()],
   none:     ['아무것도 안 함', () => {}],
 };
@@ -1592,6 +1597,31 @@ function drawPdfMarks(pg) {
     if (para.page !== pg.pn) continue;
     const r = pdfRangeRects(doc, para, v.s, v.e, pg.vp, pg.Util)[0];
     if (!r) continue;
+    if (e.deco) {
+      const d = e.deco;
+      for (const rr of pdfRangeRects(doc, para, v.s, v.e, pg.vp, pg.Util)) {
+        if (d.color) {
+          const c = document.createElement('div');
+          c.className = 'mk';
+          Object.assign(c.style, { left: rr.x + 'px', top: rr.y + 'px', width: rr.w + 'px', height: rr.h + 'px', background: d.color });
+          pg.overlay.appendChild(c);
+        }
+        if (d.line) {
+          const l = document.createElement('div');
+          l.className = 'dl';
+          const st = { solid: 'solid', double: 'double', dotted: 'dotted', wavy: 'dashed' }[d.line] || 'solid';
+          Object.assign(l.style, { left: rr.x + 'px', top: rr.y + 'px', width: rr.w + 'px', height: (rr.h + 2) + 'px',
+            borderBottomStyle: st, borderBottomColor: d.lineColor, borderBottomWidth: d.line === 'double' ? '5px' : '3px' });
+          pg.overlay.appendChild(l);
+        }
+      }
+      if (d.icon) {
+        const b = originalBadge(e, 'icon');
+        // 책갈피도 있으면 그 아래에 쌓는다
+        Object.assign(b.style, { left: Math.max(0, r.x - 22) + 'px', top: (r.y + r.h / 2 - 10 + (e.mark ? 22 : 0)) + 'px' });
+        pg.overlay.appendChild(b);
+      }
+    }
     if (e.mark) {
       const b = originalBadge(e, 'bm');
       Object.assign(b.style, { left: Math.max(0, r.x - 22) + 'px', top: (r.y + r.h / 2 - 12) + 'px' });
@@ -1613,6 +1643,9 @@ function originalBadge(e, kind) {
     el.className = 'obm';
     el.textContent = '🔖';
     el.title = `${e.i + 1}번째 구절 책갈피`;
+  } else if (kind === 'icon') {
+    el.className = 'oicon';
+    el.textContent = e.deco.icon;
   } else {
     el.className = 'onote';
     el.textContent = e.note.text;
@@ -1634,10 +1667,16 @@ function refreshOriginalMarks() {
     sp.classList.toggle('marked', !!c);
     if (c) sp.style.setProperty('--mk', c + '66');
   });
-  document.querySelectorAll('#origContent .obm, #origContent .onote').forEach(el => el.remove());
+  document.querySelectorAll('#origContent .obm, #origContent .onote, #origContent .oicon').forEach(el => el.remove());
+  document.querySelectorAll('#origContent .s.deco').forEach(sp => { sp.classList.remove('deco'); styleDecoEl(sp, null); });
   for (const e of markEntries()) {
     const sp = document.querySelector(`#origContent .s[data-i="${e.i}"]`);
     if (!sp) continue;
+    if (e.deco) {
+      sp.classList.add('deco');
+      styleDecoEl(sp, e.deco, true);
+      if (e.deco.icon) sp.before(originalBadge(e, 'icon'));
+    }
     if (e.mark) sp.before(originalBadge(e, 'bm'));
     if (e.note) sp.after(originalBadge(e, 'note'));
   }
@@ -1868,6 +1907,7 @@ function toggleBookmark() {
   else { state.marks[k] = { time: Date.now() }; toast('🔖 책갈피를 꽂았습니다'); }
   saveMarks();
   updateMarkBadges();
+  applyVerseDeco();
 }
 
 function updateMarkBadges() {
@@ -1930,12 +1970,12 @@ function verseIndexOf(key) {
 }
 
 function markEntries() {
-  const keys = new Set([...Object.keys(state.marks || {}), ...Object.keys(state.notes || {})]);
+  const keys = new Set([...Object.keys(state.marks || {}), ...Object.keys(state.notes || {}), ...Object.keys(state.decos || {})]);
   const out = [];
   for (const k of keys) {
     const i = verseIndexOf(k);
     if (i < 0) continue;
-    out.push({ k, i, mark: !!state.marks[k], note: state.notes[k] });
+    out.push({ k, i, mark: !!state.marks[k], note: state.notes[k], deco: state.decos[k] });
   }
   return out.sort((a, b) => a.i - b.i);
 }
@@ -1947,7 +1987,7 @@ function openMarks() {
 
 function renderMarks() {
   document.querySelectorAll('.marks-filter [data-f]').forEach(b => b.classList.toggle('sel', b.dataset.f === marksFilter));
-  const list = markEntries().filter(e => marksFilter === 'all' || (marksFilter === 'mark' ? e.mark : e.note));
+  const list = markEntries().filter(e => marksFilter === 'all' || (marksFilter === 'mark' ? e.mark : marksFilter === 'deco' ? e.deco : e.note));
   const ul = $('marksList');
   ul.innerHTML = '';
   $('marksEmpty').hidden = list.length > 0;
@@ -1957,10 +1997,11 @@ function renderMarks() {
     go.type = 'button';
     go.className = 'go';
     const num = document.createElement('b');
-    num.textContent = `${e.mark ? '🔖 ' : ''}${e.i + 1}`;
+    num.textContent = `${e.mark ? '🔖 ' : ''}${e.deco?.icon ? e.deco.icon + ' ' : ''}${e.i + 1}`;
     const t = document.createElement('span');
     t.className = 't';
     t.textContent = state.verses[e.i].text;
+    if (e.deco) { t.classList.add('deco'); styleDecoEl(t, e.deco); }
     go.append(num, t);
     if (e.note) {
       const n = document.createElement('span');
@@ -1976,9 +2017,9 @@ function renderMarks() {
     del.textContent = '✕';
     del.title = '책갈피·포스트잇 지우기';
     del.onclick = () => {
-      if (e.note && !confirm('이 구절의 포스트잇도 함께 지울까요?')) return;
-      delete state.marks[e.k]; delete state.notes[e.k];
-      saveMarks(); saveNotes(); renderMarks(); updateMarkBadges();
+      if ((e.note || e.deco) && !confirm('이 구절의 책갈피·포스트잇·표시를 모두 지울까요?')) return;
+      delete state.marks[e.k]; delete state.notes[e.k]; delete state.decos[e.k];
+      saveMarks(); saveNotes(); saveDecos(); renderMarks(); updateMarkBadges(); applyVerseDeco();
     };
     li.append(go, del);
     ul.appendChild(li);
@@ -2027,7 +2068,7 @@ async function shareVerse() {
 function copyMarksList() {
   const name = docTitle();
   const lines = markEntries().map(e => {
-    let t = `${e.mark ? '🔖 ' : ''}${e.i + 1}. ${state.verses[e.i].text}`;
+    let t = `${e.mark ? '🔖 ' : ''}${e.deco?.icon ? e.deco.icon + ' ' : ''}${e.i + 1}. ${state.verses[e.i].text}`;
     if (e.note) t += `\n   📝 ${e.note.text.replace(/\n/g, '\n      ')}`;
     return t;
   });
@@ -2038,6 +2079,9 @@ function copyMarksList() {
 function bindMarks() {
   $('fnMark').onclick = toggleBookmark;
   $('fnNote').onclick = openNote;
+  $('fnDeco').onclick = openDeco;
+  $('verseIcon').onclick = openDeco;
+  bindDeco();
   $('fnList').onclick = openMarks;
   $('fnCopy').onclick = copyVerse;
   $('fnShare').onclick = shareVerse;
@@ -2056,6 +2100,120 @@ function bindMarks() {
   $('noteDel').onclick = deleteNote;
   document.querySelectorAll('.marks-filter [data-f]').forEach(b => { b.onclick = () => { marksFilter = b.dataset.f; renderMarks(); }; });
   $('marksCopy').onclick = copyMarksList;
+}
+
+/* ---------- 줄 · 색깔 · 아이콘 표시 ---------- */
+
+const DECO_COLORS = ['#ffe14d', '#ff6b6b', '#4fc3f7', '#69db7c', '#f783ac', '#b197fc'];
+const DECO_LINES = [['solid', '밑줄'], ['wavy', '물결줄'], ['double', '두 줄'], ['dotted', '점선']];
+const DECO_ICONS = ['⭐', '❗', '❓', '❤️', '👍', '💡', '📌', '✅', '🔥', '🙏', '😊', '🤔'];
+const saveDecos = () => store.save('decos:' + state.id, state.decos);
+const hex2rgba = (h, a) => `rgba(${[1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(',')},${a})`;
+
+// 줄·색칠을 요소에 입힌다 (모아보기 목록, 원본 화면의 문장)
+function styleDecoEl(el, d, bg = true) {
+  el.style.textDecorationLine = d?.line ? 'underline' : '';
+  el.style.textDecorationStyle = d?.line || '';
+  el.style.textDecorationColor = d?.line ? d.lineColor : '';
+  el.style.textDecorationThickness = d?.line ? (d.line === 'double' ? '1px' : '2px') : '';
+  el.style.textUnderlineOffset = d?.line ? '.25em' : '';
+  el.style.backgroundColor = bg && d?.color ? hex2rgba(d.color, .35) : '';
+}
+
+// 읽기 화면: 줄은 구절 글자에, 색칠은 글자 아래 층(#decoHL)에, 아이콘은 왼쪽 위
+function applyVerseDeco() {
+  const el = $('verse');
+  const v = curVerse();
+  const d = v && state.decos?.[verseKey(v)];
+  styleDecoEl(el, d, false);
+  if (d?.line) el.style.textDecorationThickness = d.line === 'double' ? '.05em' : '.08em';
+  if (d?.line) el.style.textUnderlineOffset = '.3em';
+  drawDecoHL();
+  const ic = $('verseIcon');
+  ic.hidden = !d?.icon;
+  ic.textContent = d?.icon || '';
+  ic.style.left = state.marks?.[v && verseKey(v)] ? '52px' : '12px';
+  $('fnDeco').classList.toggle('on', !!d);
+}
+
+function drawDecoHL() {
+  const box = $('decoHL');
+  box.innerHTML = '';
+  const v = curVerse();
+  const d = v && state.decos?.[verseKey(v)];
+  if (!d?.color || state.screen !== 'reader') return;
+  const r = document.createRange();
+  r.selectNodeContents($('verse'));
+  const o = $('stage').getBoundingClientRect();
+  for (const q of r.getClientRects()) {
+    if (q.width < 1) continue;
+    const el = document.createElement('div');
+    Object.assign(el.style, { left: (q.left - o.left - 2) + 'px', top: (q.top - o.top) + 'px',
+      width: (q.width + 4) + 'px', height: q.height + 'px', background: hex2rgba(d.color, .35) });
+    box.appendChild(el);
+  }
+}
+
+function curDeco() { return state.decos[verseKey(curVerse())] || {}; }
+
+function setDeco(ch) {
+  const k = verseKey(curVerse());
+  const d = { lineColor: DECO_COLORS[0], ...state.decos[k], ...ch };
+  if (!d.line && !d.color && !d.icon) delete state.decos[k];
+  else state.decos[k] = d;
+  saveDecos();
+  applyVerseDeco();
+  markDecoButtons();
+}
+
+function openDeco() {
+  const v = curVerse();
+  if (!v) return;
+  $('decoVerse').textContent = v.text;
+  markDecoButtons();
+  $('decoDialog').showModal();
+}
+
+function markDecoButtons() {
+  const d = curDeco();
+  const lc = d.lineColor || DECO_COLORS[0];
+  document.querySelectorAll('#decoLines button').forEach(b => {
+    b.classList.toggle('sel', (b.dataset.v || null) === (d.line || null));
+    if (b.dataset.v) b.style.textDecorationColor = lc;
+  });
+  document.querySelectorAll('#decoLineColors button').forEach(b => b.classList.toggle('sel', b.dataset.v === lc));
+  document.querySelectorAll('#decoColors button').forEach(b => b.classList.toggle('sel', (b.dataset.v || null) === (d.color || null)));
+  document.querySelectorAll('#decoIcons button').forEach(b => b.classList.toggle('sel', (b.dataset.v || null) === (d.icon || null)));
+  const pv = $('decoVerse');
+  styleDecoEl(pv, state.decos[verseKey(curVerse())] || null);
+}
+
+function bindDeco() {
+  const mk = (box, value, label, onPick, cls) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    if (value) b.dataset.v = value;
+    if (cls) b.className = cls;
+    b.textContent = label;
+    b.onclick = () => onPick(value || null);
+    $(box).appendChild(b);
+    return b;
+  };
+  mk('decoLines', null, '없음', v => setDeco({ line: v }), 'none');
+  for (const [st, label] of DECO_LINES) {
+    const b = mk('decoLines', st, label, v => setDeco({ line: v }));
+    b.style.textDecorationLine = 'underline';
+    b.style.textDecorationStyle = st;
+  }
+  for (const c of DECO_COLORS) {
+    mk('decoLineColors', c, '', v => setDeco({ lineColor: v, line: curDeco().line || 'solid' })).style.background = c;
+  }
+  mk('decoColors', null, '✕', v => setDeco({ color: v }), 'none');
+  for (const c of DECO_COLORS) mk('decoColors', c, '', v => setDeco({ color: v })).style.background = hex2rgba(c, .55);
+  mk('decoIcons', null, '없음', v => setDeco({ icon: v }), 'none');
+  for (const ic of DECO_ICONS) mk('decoIcons', ic, ic, v => setDeco({ icon: v }));
+  $('decoDone').onclick = () => $('decoDialog').close();
+  $('decoClear').onclick = () => { setDeco({ line: null, color: null, icon: null }); toast('표시를 지웠습니다'); };
 }
 
 function syncGestureInputs() {
