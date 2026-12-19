@@ -1,6 +1,6 @@
 import { parseFile, loadJSZip, textToParagraphs, renderPdfPage, pdfPageSize, pdfRangeRects, pdfHit } from './parsers.js';
 import { segmentDocument, isSkippedPara } from './segment.js';
-import { InkLayer, TOOLS, HL_ALPHA } from './ink.js';
+import { InkLayer, TOOLS, KIND_NAMES, DEFAULT_OPTS as INK_DEFAULTS, drawSample } from './ink.js';
 import * as store from './storage.js';
 import { lookup, cleanWord, wordLang, externalLinks } from './dict.js';
 import * as wb from './wordbook.js';
@@ -29,7 +29,7 @@ const DEFAULTS = {
   photo: false, photoOpacity: 25, photoBlur: 0, photoFit: 'cover', photoSize: 45, font: 'sans', align: 'center', seg: 'sentence',
   gestures: { tap: 'next', double: 'original', left: 'prev', right: 'next', up: 'prev', down: 'next', long: 'draw' },
   penDraws: true, context: false, tool: 'hl-yellow', origZoom: 1,
-  ink: { hlWidth: 1, hlAlpha: 0.42, penWidth: 1, eraserSize: 1, eraserMode: 'stroke' }, dimPdf: true,
+  ink: {},   // 필기 도구 굵기·투명도·선 모양 (ink.js DEFAULT_OPTS 위에 덮어씀) dimPdf: true,
   dict: { koWikt: true, freeDict: true, enWikt: true },
   ttsRate: 1, voice: { ko: '', en: '' }, ttsWordHL: true, micAuto: true, micLang: 'auto', micRecord: false, skipPageNums: true, skipNoteMarks: true, skipNotes: true,
 };
@@ -795,7 +795,7 @@ function buildToolbar() {
   for (const t of TOOLS) {
     const b = document.createElement('button');
     b.className = `tool ${t.tool}`;
-    b.style.setProperty('--c', t.color);
+    b.style.setProperty('--c', t.color === 'fg' ? 'var(--ink-fg)' : t.color);
     b.title = t.label;
     b.setAttribute('aria-label', t.label);
     b.dataset.id = t.id;
@@ -810,39 +810,41 @@ function markTool() {
   syncInkOpts();
 }
 
-// 도구 모음 둘째 줄: 고른 도구에 맞는 굵기 · 투명도 · 지우개 크기
-const INK_OPTS = {
-  hlWidth: [0.3, 2, 0.05], hlAlpha: [0.1, 0.9, 0.05], penWidth: [0.4, 4, 0.1], eraserSize: [0.4, 3, 0.1],
+// 도구 모음 둘째 줄: 고른 도구에 맞는 굵기 · 투명도 · 선 모양 · 지우개
+// [굵기 열쇠, 굵기 범위, 투명도 열쇠, 투명도(=1-진하기) 범위]
+const INK_KINDS = {
+  hl: ['hlWidth', [0.3, 2, 0.05], 'hlAlpha', [0.1, 0.9]],
+  pen: ['penWidth', [0.4, 4, 0.1], 'penAlpha', [0, 0.9]],
+  ball: ['ballWidth', [0.5, 4, 0.1], 'ballAlpha', [0, 0.9]],
+  fountain: ['fountainWidth', [0.5, 3, 0.1], 'fountainAlpha', [0, 0.9]],
+  eraser: ['eraserSize', [0.4, 3, 0.1]],
 };
 
 function inkOpts() {
-  return { hlWidth: 1, hlAlpha: HL_ALPHA, penWidth: 1, eraserSize: 1, eraserMode: 'stroke', ...settings.ink };
+  return { ...INK_DEFAULTS, ...settings.ink };
 }
 
 function syncInkOpts() {
   const t = currentTool(), o = inkOpts();
   ink.opts = o;
   const kind = t.tool;
+  const [wKey, wRange, aKey, aRange] = INK_KINDS[kind] || INK_KINDS.pen;
   $('tbOpts').dataset.kind = kind;
-  const wKey = kind === 'hl' ? 'hlWidth' : kind === 'pen' ? 'penWidth' : 'eraserSize';
   const w = $('tbWidth');
-  [w.min, w.max, w.step] = INK_OPTS[wKey];
+  [w.min, w.max, w.step] = wRange;
   w.value = o[wKey];
   $('tbWidthLabel').textContent = kind === 'eraser' ? '크기' : '굵기';
   $('tbWidthVal').textContent = `${Math.round(o[wKey] * 100)}%`;
-  $('tbAlpha').value = +(1 - o.hlAlpha).toFixed(2);
-  $('tbAlphaVal').textContent = `${Math.round((1 - o.hlAlpha) * 100)}%`;
-  document.querySelectorAll('#tbEraseMode button').forEach(b => b.classList.toggle('sel', b.dataset.em === o.eraserMode));
-  // 미리보기: 지금 굵기·투명도로 짧은 줄
-  const pv = $('tbPreview'), em = 22;
-  if (kind === 'hl') {
-    pv.style.cssText = `height:${Math.max(3, em * 1.05 * o.hlWidth)}px;background:${t.color};opacity:${o.hlAlpha};border-radius:2px;width:44px`;
-  } else if (kind === 'pen') {
-    pv.style.cssText = `height:${Math.max(1, em * 0.09 * o.penWidth)}px;background:${t.color};border-radius:9px;width:44px`;
-  } else {
-    const d = Math.min(56, 2 * em * 0.6 * o.eraserSize);
-    pv.style.cssText = `height:${d}px;width:${d}px;border-radius:50%;border:1.5px dashed #ccc;background:rgba(255,255,255,.1)`;
+  if (aKey) {
+    const al = $('tbAlpha');
+    [al.min, al.max] = aRange;
+    al.value = +(1 - o[aKey]).toFixed(2);
+    $('tbAlphaVal').textContent = `${Math.round((1 - o[aKey]) * 100)}%`;
   }
+  document.querySelectorAll('#tbEraseMode button').forEach(b => b.classList.toggle('sel', b.dataset.em === o.eraserMode));
+  document.querySelectorAll('#tbLineMode button').forEach(b => b.classList.toggle('sel', b.dataset.lm === (o.lineMode || 'free')));
+  $('tbKind').textContent = KIND_NAMES[kind] || '';
+  if (!$('toolbar').hidden) drawSample($('tbPreview'), t, o);
 }
 
 function setInkOpt(k, v) {
@@ -852,18 +854,19 @@ function setInkOpt(k, v) {
 }
 
 function bindInkOpts() {
-  $('tbWidth').oninput = e => {
-    const kind = currentTool().tool;
-    setInkOpt(kind === 'hl' ? 'hlWidth' : kind === 'pen' ? 'penWidth' : 'eraserSize', +e.target.value);
+  $('tbWidth').oninput = e => setInkOpt((INK_KINDS[currentTool().tool] || INK_KINDS.pen)[0], +e.target.value);
+  $('tbAlpha').oninput = e => {
+    const aKey = (INK_KINDS[currentTool().tool] || INK_KINDS.pen)[2];
+    if (aKey) setInkOpt(aKey, +(1 - e.target.value).toFixed(2));
   };
-  $('tbAlpha').oninput = e => setInkOpt('hlAlpha', +(1 - e.target.value).toFixed(2));
   document.querySelectorAll('#tbEraseMode button').forEach(b => { b.onclick = () => setInkOpt('eraserMode', b.dataset.em); });
+  document.querySelectorAll('#tbLineMode button').forEach(b => { b.onclick = () => setInkOpt('lineMode', b.dataset.lm); });
 }
 
 function setDrawMode(on) {
   state.drawMode = on;
   $('toolbar').hidden = !on;
-  if (on) { setDictMode(false); closeDict(); }
+  if (on) { setDictMode(false); closeDict(); syncInkOpts(); }
   $('fnbar').hidden = on || !state.fnbar;
 }
 
@@ -1499,8 +1502,8 @@ function verseRangeInPara(v) { return [v.s, v.e]; }
 function markColor(v) {
   const strokes = state.ink[verseKey(v)];
   if (!strokes?.length) return null;
-  const hl = strokes.find(s => s.tool === 'hl') || strokes[0];
-  return hl.color;
+  const hl = strokes.find(s => s.tool === 'hl') || strokes.find(s => s.color !== 'fg') || strokes[0];
+  return hl.color === 'fg' ? 'var(--fg)' : hl.color;
 }
 
 async function openOriginal() {

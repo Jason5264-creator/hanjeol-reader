@@ -41,7 +41,7 @@
           <tr><th>오른쪽·아래로 밀기</th><td>다음 구절</td></tr>
           <tr><th>왼쪽·위로 밀기</th><td>이전 구절 <small>(글이 길면 위아래로 밀어 스크롤하고, 끝에서 한 번 더 밀면 넘어감)</small></td></tr>
           <tr><th>두 손가락 벌리기·오므리기</th><td>글자 확대·축소</td></tr>
-          <tr><th>길게 누르기</th><td>형광펜·색연필·지우개 도구가 나타남 → 그대로 움직이면 칠해짐 (아래 줄에서 굵기·투명도·지우개 크기 조절)</td></tr>
+          <tr><th>길게 누르기</th><td>형광펜·색연필·볼펜·만년필·지우개 도구가 나타남 → 그대로 움직이면 칠해짐 (아래 줄에서 굵기·투명도·선 모양(자유·실선·점선·두줄)·지우개 크기 조절)</td></tr>
           <tr><th>내 맘대로</th><td>⋯ 설정 → <b>손가락 동작</b>에서 톡·톡톡·네 방향 밀기·길게 누르기에 할 일을 고를 수 있음</td></tr>
           <tr><th>🔖 책갈피 · 📝 포스트잇</th><td>기능키 줄에서 지금 구절에 책갈피를 꽂거나 메모를 붙임. 📑 모아보기에서 골라 바로 가기</td></tr>
           <tr><th>✨ 표시</th><td>지금 구절에 밑줄·물결줄·두 줄·점선, 색칠, 아이콘(⭐ ❗ ❓ ❤️ 💡 …)을 남김</td></tr>
@@ -131,18 +131,26 @@
       <button id="tbNext" title="다음 구절">›</button>
       <button id="tbDone" class="done" title="필기 끝내기">✋ 넘기기</button>
       <div id="tbOpts">
-        <span id="tbPreview"></span>
+        <canvas id="tbPreview" width="56" height="30" aria-hidden="true"></canvas>
+        <b id="tbKind"></b>
         <label class="tb-range"><span id="tbWidthLabel">굵기</span>
           <input type="range" id="tbWidth" min="0.3" max="2" step="0.05" aria-label="굵기">
           <output id="tbWidthVal"></output></label>
-        <label class="tb-range only-hl"><span>투명도</span>
-          <input type="range" id="tbAlpha" min="0.1" max="0.9" step="0.05" aria-label="형광펜 투명도">
+        <label class="tb-range not-eraser"><span>투명도</span>
+          <input type="range" id="tbAlpha" min="0" max="0.9" step="0.05" aria-label="투명도">
           <output id="tbAlphaVal"></output></label>
-        <span id="tbEraseMode" class="only-eraser">
+        <span id="tbLineMode" class="seg not-eraser" role="group" aria-label="선 모양">
+          <button type="button" data-lm="free" title="손 가는 대로">〰 자유</button>
+          <button type="button" data-lm="solid" title="일직선 실선 (밑줄)">━ 실선</button>
+          <button type="button" data-lm="dashed" title="일직선 점선">┅ 점선</button>
+          <button type="button" data-lm="double" title="일직선 두 줄">═ 두줄</button>
+        </span>
+        <span id="tbEraseMode" class="seg only-eraser">
           <button type="button" data-em="stroke" title="닿은 획을 통째로 지우기">획 통째</button>
           <button type="button" data-em="part" title="문지른 부분만 지우기">문지른 곳만</button>
         </span>
       </div>
+    </div>
     </div>
   </section>
 
@@ -428,7 +436,7 @@
       <div class="row">
         <button type="button" id="mInkFile">🖍 필기 파일 (내보내기 · 불러오기)</button>
       </div>
-      <p class="ver">한절 리더 v0.11.6</p>
+      <p class="ver">한절 리더 v0.12.0</p>
     </form>
   </dialog>
 
