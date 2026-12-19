@@ -48,9 +48,44 @@ function splitClauses(text, s, e, maxLen) {
 }
 
 function trimRange(text, s, e) {
-  while (s < e && /\s/.test(text[s])) s++;
-  while (e > s && /\s/.test(text[e - 1])) e--;
+  while (s < e && /[\s\u0000]/.test(text[s])) s++;
+  while (e > s && /[\s\u0000]/.test(text[e - 1])) e--;
   return [s, e];
+}
+
+/* ---------------- 각주 번호 ---------------- */
+
+// 글 속에서 각주 번호로 보이는 곳 [[시작, 끝], ...]
+//  - 위첨자 숫자 글자: 문서이다¹ ²³
+//  - 대괄호 번호: 이론이다[3], [1,2], [4-6]
+//  - 문장 끝 바로 뒤 숫자: 했다.2 그리고 / 말했다."3
+//  - 낱말 바로 뒤 "1)": 주장1) 이 있다
+export function noteRanges(text) {
+  const out = [];
+  const add = re => { for (const m of text.matchAll(re)) out.push([m.index, m.index + m[0].length]); };
+  add(/[¹²³⁰⁴⁵⁶⁷⁸⁹]+/g);
+  add(/\[\d{1,3}(?:\s*[,\-–]\s*\d{1,3})*\]/g);
+  add(/(?<=[^\d\s][.!?。”"’])\d{1,3}(?=\s|$)/g);
+  add(/(?<=[가-힣A-Za-z])\d{1,2}\)(?=[\s.,]|$)/g);
+  return out;
+}
+
+// 각주 번호 자리를 \u0000 으로 덮기 (글자 위치는 그대로 유지)
+function maskRanges(text, ranges) {
+  if (!ranges.length) return text;
+  // 위치는 UTF-16 기준 (para.text 의 인덱스와 같음)
+  const chars = text.split('');
+  for (const [s, e] of ranges) for (let i = s; i < e && i < chars.length; i++) chars[i] = '\u0000';
+  return chars.join('');
+}
+
+function cleanVerseText(t) {
+  if (!t.includes('\u0000')) return t;
+  return t.replace(/\u0000+/g, '\u0000')
+    .replace(/ ?\u0000 ?(?=[.,!?;:)\]」』”’])/g, '')   // "낱말 [1]." → "낱말."
+    .replace(/ ?\u0000 ?/g, m => (m.trim() === '\u0000' && m.length > 1 ? ' ' : ''))
+    .replace(/ {2,}/g, ' ')
+    .trim();
 }
 
 // 잘못 끊긴 조각 다시 붙이기: "2018. 9. 4." 같은 날짜·번호, "●" 같은 기호 하나
@@ -87,27 +122,31 @@ export function isPageNumber(text, margin = false) {
   return false;
 }
 
-// opts.skipPageNums: 쪽 번호·머리말·꼬리말은 구절로 만들지 않음 (원본 보기에는 그대로 있음)
+// 이 문단을 구절로 읽지 않고 건너뛰는가
+// opts.skipPageNums: 쪽 번호·머리말·꼬리말 / opts.skipNotes: 각주·미주 내용
+export function isSkippedPara(para, opts = {}) {
+  if (para.skip === 'footnote') return opts.skipNotes !== false;
+  return opts.skipPageNums !== false && !!(para.skip || isPageNumber(para.text, !!para.margin));
+}
+
+// opts.skipNoteMarks: 본문 속 각주 번호를 빼고 읽기 (원본 보기에는 그대로 있음)
 export function segmentDocument(paragraphs, mode = 'sentence', opts = {}) {
-  const skip = opts.skipPageNums !== false;
+  const skipNums = opts.skipPageNums !== false;
+  const skipMarks = opts.skipNoteMarks !== false;
   const verses = [];
   paragraphs.forEach((para, p) => {
-    if (skip && (para.skip || isPageNumber(para.text, !!para.margin))) return;
-    let ranges = mergeFragments(para.text, sentenceRanges(para.text));
-    if (mode === 'clause') ranges = ranges.flatMap(([s, e]) => splitClauses(para.text, s, e, 40));
+    if (isSkippedPara(para, opts)) return;
+    const work = skipMarks ? maskRanges(para.text, [...(para.notes || []), ...noteRanges(para.text)]) : para.text;
+    let ranges = mergeFragments(work, sentenceRanges(work));
+    if (mode === 'clause') ranges = ranges.flatMap(([s, e]) => splitClauses(work, s, e, 40));
     for (let [s, e] of ranges) {
-      [s, e] = trimRange(para.text, s, e);
-      const text = para.text.slice(s, e);
+      [s, e] = trimRange(work, s, e);
+      const text = cleanVerseText(work.slice(s, e));
       // 글자·숫자가 하나도 없는 조각(●, ─── 같은 기호만)은 구절로 보여 주지 않음
       if (e <= s || !/[\p{L}\p{N}]/u.test(text)) continue;
-      if (skip && isPageNumber(text)) continue;
+      if (skipNums && isPageNumber(text)) continue;
       verses.push({ p, s, e, text });
     }
   });
   return verses;
-}
-
-// 원본 보기에서 흐리게 보여 줄 문단인가
-export function isSkippedPara(para, opts = {}) {
-  return opts.skipPageNums !== false && !!(para.skip || isPageNumber(para.text, !!para.margin));
 }

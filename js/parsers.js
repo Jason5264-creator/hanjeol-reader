@@ -2,7 +2,8 @@
 // paragraphs[i].page : PDF 쪽 번호 / PPTX 슬라이드 번호 / HWP·HWPX 구역 번호 (1부터)
 // paragraphs[i].spans: PDF 전용. [{ s, e, item }] 문단 글자 범위 ↔ pdf.js 텍스트 조각
 // paragraphs[i].margin: PDF 전용. 쪽 위('top')·아래('bottom') 가장자리 글
-// paragraphs[i].skip  : 'pagenum' 쪽 번호 / 'header' 머리말·꼬리말 → 구절로 읽을 때 건너뜀(설정)
+// paragraphs[i].skip  : 'pagenum' 쪽 번호 / 'header' 머리말·꼬리말 / 'footnote' 각주·미주 내용 → 구절로 읽을 때 건너뜀(설정)
+// paragraphs[i].notes : 본문 속 각주 번호 위치 [[시작, 끝], ...] (PDF 위첨자 숫자, DOCX 위첨자 등) → 읽을 때 뺌(설정)
 
 import { isPageNumber } from './segment.js';
 
@@ -126,9 +127,25 @@ async function parsePdf(buf) {
     };
     for (let i = 0; i < items.length; i++) {
       const it = items[i];
-      if (!it.str.trim()) continue;
+      if (!it.str.trim()) {
+        // 띄어쓰기만 든 조각: 같은 문단 안이면 공백 하나로
+        if (cur && it.str && !/\s$/.test(cur.text)) cur.text += ' ';
+        continue;
+      }
       const h = Math.abs(it.transform[3]) || it.height || 10;
       const z = zone(it);
+      // 위첨자 각주 번호: 앞 글자보다 작고, 같은 줄에서 살짝 위에 있는 숫자·기호
+      if (prev && cur && z === zone(prev) && NOTE_MARK.test(it.str)) {
+        const ph = Math.abs(prev.transform[3]) || prev.height || 10;
+        const raised = it.transform[5] - prev.transform[5];
+        if (h < ph * 0.85 && raised > -ph * 0.15 && raised < ph * 0.9) {
+          const st = cur.text.length;
+          cur.text += it.str;
+          cur.spans.push({ s: st, e: cur.text.length, item: i });
+          (cur.notes ||= []).push([st, cur.text.length]);
+          continue; // 줄·문단 판단은 본문 글자(prev) 기준으로 계속
+        }
+      }
       if (prev) {
         const ph = Math.abs(prev.transform[3]) || prev.height || 10;
         const dy = Math.abs(prev.transform[5] - it.transform[5]);
@@ -142,6 +159,9 @@ async function parsePdf(buf) {
         }
       }
       if (!cur) cur = z === 'body' ? { text: '', page: pn, spans: [] } : { text: '', page: pn, spans: [], margin: z };
+      // 각주 내용 판별용: 글자 크기, 쪽 안의 높이(아래=0 ~ 위=1)
+      (cur._h ||= []).push(h);
+      cur._y = (it.transform[5] - y0) / H;
       const st = cur.text.length;
       cur.text += it.str;
       cur.spans.push({ s: st, e: cur.text.length, item: i });
@@ -151,6 +171,8 @@ async function parsePdf(buf) {
     page.cleanup();
   }
   markPageFurniture(paragraphs, pdf.numPages);
+  markPdfFootnotes(paragraphs);
+  for (const p of paragraphs) { delete p._h; delete p._y; }
   return { kind: 'pdf', paragraphs, pdf, pageItems };
 }
 
@@ -171,10 +193,53 @@ function markPageFurniture(paragraphs, numPages) {
   }
 }
 
+// PDF 각주 내용: 본문보다 작은 글씨로 쪽 아래쪽에 있고, 번호·기호로 시작하는 문단
+// (그 문단에 이어지는 작은 글씨 문단도 같은 각주로 본다)
+function markPdfFootnotes(paragraphs) {
+  const median = a => { const b = [...a].sort((x, y) => x - y); return b[b.length >> 1] || 0; };
+  // 본문 글자 크기 = 글자 수로 가중한 가장 흔한 크기
+  const count = new Map();
+  for (const p of paragraphs) {
+    if (p.skip || !p._h) continue;
+    const k = Math.round(median(p._h) * 2) / 2;
+    count.set(k, (count.get(k) || 0) + p.text.length);
+  }
+  let body = 0, best = -1;
+  for (const [k, n] of count) if (n > best) { best = n; body = k; }
+  if (!body) return;
+  let prevNote = null;
+  for (const p of paragraphs) {
+    if (p.skip || !p._h) { prevNote = null; continue; }
+    const small = median(p._h) < body * 0.88;
+    const low = p._y < 0.4;
+    const startsWithMark = /^\s*(?:[\[(]?\d{1,3}[\])]?[.)]?|[*†‡§¹²³⁴⁵⁶⁷⁸⁹⁰]+)\s*\S/.test(p.text) || (p.notes && p.notes[0]?.[0] === 0);
+    if (small && low && (startsWithMark || (prevNote && prevNote.page === p.page))) {
+      p.skip = 'footnote';
+      prevNote = p;
+    } else prevNote = null;
+  }
+}
+
 /* ---------------- DOCX / HWPX / PPTX (zip + XML) ---------------- */
 
 // 한 문단 요소의 글자만 모은다 (안쪽에 들어 있는 다른 문단은 제외: 따로 처리됨)
-function paraText(pEl) {
+// 각주 번호처럼 보이는 짧은 글: "1", "12", "1,2", "3-5", "*", "†", "(2)", "[3]"
+const NOTE_MARK = /^\s*[\[(]?\s*(?:\d{1,3}(?:\s*[,\-–]\s*\d{1,3})*|[*†‡§]{1,3})\s*[\])]?\s*$/;
+
+// 위첨자 글자 묶음인가 (docx: w:rPr/w:vertAlign w:val="superscript")
+function isSuperscriptRun(r) {
+  for (const c of r.children) {
+    if (c.localName !== 'rPr') continue;
+    for (const v of c.children) {
+      if (v.localName === 'vertAlign' && /superscript/i.test(v.getAttribute('w:val') || v.getAttribute('val') || '')) return true;
+    }
+  }
+  return false;
+}
+
+// 한 문단 요소의 글자만 모은다 (안쪽 문단은 제외: 따로 처리됨)
+// notes 배열이 주어지면 위첨자 각주 번호의 위치를 담는다
+function paraText(pEl, notes) {
   let out = '';
   const walk = (n, inT) => {
     for (const c of n.childNodes) {
@@ -186,6 +251,12 @@ function paraText(pEl) {
         if (ln === 'Fallback') continue; // docx: 같은 글상자가 두 번 들어 있는 경우
         if (ln === 'tab') out += '\t';
         else if (ln === 'br' || ln === 'lineBreak' || ln === 'cr') out += '\n';
+        if (ln === 'r' && notes && isSuperscriptRun(c)) {
+          const st = out.length;
+          walk(c, inT);
+          if (out.length > st && NOTE_MARK.test(out.slice(st))) notes.push([st, out.length]);
+          continue;
+        }
         walk(c, inT || ln === 't');
       }
     }
@@ -194,13 +265,36 @@ function paraText(pEl) {
   return out;
 }
 
+// 각주·미주 안의 문단인가 (hwpx: hp:footNote / hp:endNote, docx 글상자 안 각주 등)
+function inFootnote(el) {
+  for (let n = el.parentNode; n && n.nodeType === 1; n = n.parentNode) {
+    if (/^(footNote|endNote|footnote|endnote)$/.test(n.localName)) return true;
+  }
+  return false;
+}
+
 function xmlParagraphs(xml, page) {
   const doc = new DOMParser().parseFromString(xml, 'application/xml');
   const out = [];
   for (const el of doc.getElementsByTagName('*')) {
     if (el.localName !== 'p') continue;
-    const text = paraText(el).replace(/[ \t\u00a0]+/g, ' ').trim();
-    if (text) out.push(page ? { text, page } : { text });
+    const notes = [];
+    const raw = paraText(el, notes);
+    // 공백 정리 (각주 번호 위치도 함께 옮김)
+    let text = '', map = [];
+    for (let i = 0; i < raw.length; i++) {
+      const ch = /[ \t\u00a0]/.test(raw[i]) ? ' ' : raw[i];
+      if (ch === ' ' && (text.endsWith(' ') || !text)) { map.push(text.length); continue; }
+      map.push(text.length);
+      text += ch;
+    }
+    map.push(text.length);
+    const trimmed = text.trimEnd();
+    if (!trimmed) continue;
+    const para = page ? { text: trimmed, page } : { text: trimmed };
+    if (notes.length) para.notes = notes.map(([a, b]) => [map[a], Math.min(map[b], trimmed.length)]).filter(([a, b]) => b > a);
+    if (inFootnote(el)) para.skip = 'footnote';
+    out.push(para);
   }
   return out;
 }
@@ -262,6 +356,14 @@ async function inflateRaw(u8) {
 
 const HWPTAG_PARA_HEADER = 66;
 const HWPTAG_PARA_TEXT = 67;
+const HWPTAG_CTRL_HEADER = 71;
+// 그 안의 문단을 구절로 읽지 않을 컨트롤: 각주·미주 → 'footnote', 머리말·꼬리말 → 'header'
+const HWP_SKIP_CTRL = new Map([
+  [0x666e2020, 'footnote'], // 'fn  ' 각주
+  [0x656e2020, 'footnote'], // 'en  ' 미주
+  [0x68656164, 'header'],   // 'head' 머리말
+  [0x666f6f74, 'header'],   // 'foot' 꼬리말
+]);
 
 function hwpParaText(u8, off, size) {
   const dv = new DataView(u8.buffer, u8.byteOffset + off, size);
@@ -313,10 +415,13 @@ async function parseHwp(buf) {
     const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
     let off = 0;
     let text = null;
+    let ctrlLevel = -1;   // 각주·머리말 등 컨트롤의 레코드 깊이 (그 아래 문단들이 그 내용)
+    let ctrlKind = null;
+    let paraSkip = null;
     const flush = () => {
       if (text !== null) {
         const t = text.replace(/[ \t\u00a0]+/g, ' ').trim();
-        if (t) paragraphs.push({ text: t, page: secNo });
+        if (t) paragraphs.push(paraSkip ? { text: t, page: secNo, skip: paraSkip } : { text: t, page: secNo });
       }
       text = null;
     };
@@ -326,7 +431,13 @@ async function parseHwp(buf) {
       let size = hdr >>> 20;
       if (size === 0xfff) { size = dv.getUint32(off, true); off += 4; }
       if (off + size > u8.length) break;
-      if (tag === HWPTAG_PARA_HEADER) { flush(); text = ''; }
+      const level = (hdr >>> 10) & 0x3ff;
+      if (ctrlLevel >= 0 && level <= ctrlLevel) { ctrlLevel = -1; ctrlKind = null; }
+      if (tag === HWPTAG_CTRL_HEADER && size >= 4 && ctrlLevel < 0) {
+        const kind = HWP_SKIP_CTRL.get(dv.getUint32(off, true));
+        if (kind) { ctrlLevel = level; ctrlKind = kind; }
+      }
+      if (tag === HWPTAG_PARA_HEADER) { flush(); text = ''; paraSkip = ctrlLevel >= 0 ? ctrlKind : null; }
       else if (tag === HWPTAG_PARA_TEXT) text = (text || '') + hwpParaText(u8, off, size);
       off += size;
     }
