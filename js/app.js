@@ -1165,8 +1165,8 @@ let tapTimer = null;
 let lastTap = null;
 
 const LONG_MS = 450;
-const MOVE_TOL = 10;
-const DOUBLE_MS = 280;
+const MOVE_TOL = 12;
+const DOUBLE_MS = 350;   // 손가락으로 두 번 치는 간격은 300ms 가 넘기도 한다
 
 function pinchDist() {
   const [a, b] = [...ptrs.values()];
@@ -1286,6 +1286,13 @@ function finish(e, cancelled) {
 }
 
 stage.addEventListener('pointerup', e => finish(e, false));
+// 터치가 끝나면 브라우저가 뒤늦게 '클릭'을 한 번 더 보낸다. 그 사이 화면이 바뀌면
+// (톡톡 → 원본 보기) 그 클릭이 새 화면에 떨어져 엉뚱한 동작을 하므로 막는다.
+// 밀기도 브라우저가 스크롤·관성으로 처리하지 않게 막는다. 안 막으면 밀어 올린 직후 기능키를
+// 누를 때 그 톡이 '관성 멈춤'으로 먹혀서 키가 안 눌린다.
+for (const t of ['touchstart', 'touchmove', 'touchend']) {
+  stage.addEventListener(t, e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+}
 stage.addEventListener('pointercancel', e => finish(e, true));
 stage.addEventListener('contextmenu', e => e.preventDefault());
 

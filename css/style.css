@@ -85,11 +85,12 @@ canvas.ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-ev
   position: absolute; left: 0; right: 0; margin: 0 auto; width: fit-content; bottom: calc(22px + var(--safe-b));
   z-index: 7; display: flex; align-items: center; gap: 6px; padding: 8px 10px;
   background: rgba(30,30,34,.94); border: 1px solid #3a3a40; border-radius: 18px;
-  box-shadow: 0 8px 30px rgba(0,0,0,.6); max-width: calc(100vw - 16px); overflow-x: auto;
+  box-shadow: 0 8px 30px rgba(0,0,0,.6); max-width: calc(100vw - 16px);
+  flex-wrap: wrap; justify-content: center;   /* 좁은 화면에서는 두 줄로: 끝내기 버튼이 화면 밖으로 밀려나지 않게 */
   animation: pop .15s ease-out;
 }
 @keyframes pop { from { opacity: 0; transform: translateY(10px); } }
-#tools { display: flex; gap: 6px; }
+#tools { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
 .tool { width: 40px; height: 40px; border-radius: 50%; padding: 0; border: 2px solid transparent; position: relative; flex: none; }
 .tool.hl::after { content: ""; position: absolute; inset: 9px 6px; border-radius: 3px; background: var(--c); opacity: .75; }
 .tool.pen::after { content: ""; position: absolute; left: 50%; top: 8px; bottom: 8px; width: 5px; margin-left: -2.5px; border-radius: 3px; background: var(--c); transform: rotate(35deg); }
@@ -161,8 +162,14 @@ dialog::backdrop { background: rgba(0,0,0,.6); }
   position: absolute; left: 0; right: 0; margin: 0 auto; width: fit-content; max-width: calc(100vw - 12px);
   bottom: calc(14px + var(--safe-b)); z-index: 7; display: flex; gap: 4px; padding: 6px;
   background: rgba(30,30,34,.94); border: 1px solid #3a3a40; border-radius: 18px;
-  box-shadow: 0 8px 30px rgba(0,0,0,.6); overflow-x: auto; animation: pop .15s ease-out;
+  box-shadow: 0 8px 30px rgba(0,0,0,.6); animation: pop .15s ease-out;
+  flex-wrap: wrap; justify-content: center;   /* 좁은 화면에서는 여러 줄로: 모든 키가 한눈에 보이게 */
 }
+@media (max-width: 720px) {
+  #fnbar { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); width: calc(100vw - 12px); gap: 2px; padding: 4px; }
+  #fnbar .fn { min-width: 0; padding: 6px 2px 5px; font-size: 11px; white-space: nowrap; overflow: hidden; }
+}
+@media (max-width: 360px) { #fnbar { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 #fnbar .fn {
   display: flex; flex-direction: column; align-items: center; gap: 2px; min-width: 58px;
   padding: 6px 6px 5px; border: none; background: transparent; border-radius: 12px; font-size: 12px; color: #cfcbc3; flex: none;
@@ -272,8 +279,9 @@ body.dict-mode #stage { cursor: help; }
 #speechBar {
   position: absolute; left: 0; right: 0; margin: 0 auto; width: fit-content; max-width: calc(100vw - 16px);
   top: calc(10px + env(safe-area-inset-top, 0px)); z-index: 7; display: flex; align-items: center; gap: 6px;
-  padding: 6px 8px 6px 14px; background: rgba(30,30,34,.94); border: 1px solid #3a3a40; border-radius: 999px;
+  padding: 6px 8px 6px 14px; background: rgba(30,30,34,.94); border: 1px solid #3a3a40; border-radius: 22px;
   box-shadow: 0 6px 24px rgba(0,0,0,.5); animation: pop .15s ease-out; font-size: .9rem;
+  flex-wrap: wrap; justify-content: center;   /* 좁은 화면에서는 여러 줄로 (끝내기 ✕ 가 밀려나지 않게) */
 }
 #speechBar button { background: transparent; border: none; padding: 6px 10px; border-radius: 999px; font-size: 1rem; }
 #speechBar button:active { background: #3a3a42; }
@@ -293,10 +301,9 @@ body.dict-mode #stage { cursor: help; }
 /* ---------- 녹음 ---------- */
 #sbLevel { width: 60px; height: 6px; background: #333; border-radius: 3px; overflow: hidden; }
 #sbLevel i { display: block; height: 100%; width: 0; background: #ff5252; transition: width .1s; }
-#sbRecDone { display: inline-flex; gap: 2px; flex-wrap: nowrap; }
+#sbRecDone { display: inline-flex; gap: 2px; flex-wrap: wrap; justify-content: center; }
 #sbRecDone button, #sbRecStop { font-size: .88rem !important; white-space: nowrap; }
 #sbRecDone button.playing { background: #3a3a42; color: #4fc3f7; }
-#speechBar { overflow-x: auto; }
 #myVoice {
   position: absolute; left: 12px; bottom: calc(10px + var(--safe-b)); z-index: 6;
   background: rgba(30,30,34,.85); border: 1px solid #3a3a40; border-radius: 999px; padding: 6px 12px;
@@ -304,6 +311,7 @@ body.dict-mode #stage { cursor: help; }
 }
 #myVoice.playing { color: #4fc3f7; border-color: #4fc3f7; }
 body:has(#fnbar:not([hidden])) #myVoice { bottom: calc(96px + var(--safe-b)); }
+@media (max-width: 720px) { body:has(#fnbar:not([hidden])) #myVoice { bottom: calc(150px + var(--safe-b)); } }
 
 /* 원본 보기: 구절로 읽을 때 건너뛰는 쪽 번호·머리말 */
 #origContent p.skipped { opacity: .4; font-size: .8em; }
