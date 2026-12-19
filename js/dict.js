@@ -3,14 +3,15 @@
 //  - Free Dictionary API (dictionaryapi.dev): 영영
 //  - 영어 위키낱말사전 (en.wiktionary.org): 한국어·기타 언어 낱말 → 영어 뜻(한영), 영영 보조
 // 모두 무료이며 브라우저에서 바로 불러올 수 있는(CORS 허용) 공개 서비스입니다.
+import { tl } from './i18n.js';
 
 const TIMEOUT_MS = 9000;
 const cache = new Map();
 
 export const SOURCES = {
-  koWikt: '위키낱말사전',
-  freeDict: 'Free Dictionary (영영)',
-  enWikt: '영어 위키낱말사전',
+  koWikt: tl('위키낱말사전'),
+  freeDict: tl('Free Dictionary (영영)'),
+  enWikt: tl('영어 위키낱말사전'),
 };
 
 export function wordLang(w) {
@@ -90,7 +91,7 @@ async function getJSON(url) {
     const headers = /wiktionary\.org/.test(url) ? { 'Api-User-Agent': 'HanjeolReader/0.2 (https://github.com/Jason5264-creator/hanjeol-reader)' } : {};
     const res = await fetch(url, { signal: ctl.signal, headers });
     if (res.status === 404) return null;
-    if (res.status === 429) throw new Error('사전 서버에 요청이 많습니다. 잠시 뒤 다시 해 보세요');
+    if (res.status === 429) throw new Error(tl('사전 서버에 요청이 많습니다. 잠시 뒤 다시 해 보세요'));
     return await res.json();
   } finally {
     clearTimeout(t);
@@ -203,7 +204,7 @@ async function freeDictionary(word) {
       for (const d of (m.definitions || []).slice(0, 5)) {
         items.push({ text: d.definition, example: d.example });
       }
-      if (m.synonyms?.length) items.push({ text: '비슷한 말: ' + m.synonyms.slice(0, 6).join(', '), small: true });
+      if (m.synonyms?.length) items.push({ text: tl('비슷한 말: ') + m.synonyms.slice(0, 6).join(', '), small: true });
     }
   }
   return {
@@ -218,17 +219,17 @@ export function externalLinks(word, lang) {
   const q = encodeURIComponent(word);
   const links = [];
   if (lang === 'en') {
-    links.push(['네이버 영어사전', `https://en.dict.naver.com/#/search?query=${q}`]);
-    links.push(['다음 사전', `https://dic.daum.net/search.do?q=${q}&dic=eng`]);
+    links.push([tl('네이버 영어사전'), `https://en.dict.naver.com/#/search?query=${q}`]);
+    links.push([tl('다음 사전'), `https://dic.daum.net/search.do?q=${q}&dic=eng`]);
     links.push(['Cambridge', `https://dictionary.cambridge.org/dictionary/english/${q}`]);
   } else if (lang === 'ko') {
-    links.push(['표준국어대사전', `https://stdict.korean.go.kr/search/searchResult.do?searchKeyword=${q}`]);
-    links.push(['우리말샘', `https://opendict.korean.go.kr/search/searchResult?query=${q}`]);
-    links.push(['네이버 국어사전', `https://ko.dict.naver.com/#/search?query=${q}`]);
-    links.push(['네이버 한영', `https://en.dict.naver.com/#/search?query=${q}`]);
+    links.push([tl('표준국어대사전'), `https://stdict.korean.go.kr/search/searchResult.do?searchKeyword=${q}`]);
+    links.push([tl('우리말샘'), `https://opendict.korean.go.kr/search/searchResult?query=${q}`]);
+    links.push([tl('네이버 국어사전'), `https://ko.dict.naver.com/#/search?query=${q}`]);
+    links.push([tl('네이버 한영'), `https://en.dict.naver.com/#/search?query=${q}`]);
   } else {
-    links.push(['위키낱말사전', `https://ko.wiktionary.org/wiki/${q}`]);
-    links.push(['네이버 사전', `https://dict.naver.com/search.dict?query=${q}`]);
+    links.push([tl('위키낱말사전'), `https://ko.wiktionary.org/wiki/${q}`]);
+    links.push([tl('네이버 사전'), `https://dict.naver.com/search.dict?query=${q}`]);
   }
   return links;
 }
@@ -252,7 +253,7 @@ export async function lookup(rawWord, enabled, onPart) {
       emit({ id, label, result: r });
       return r;
     } catch (e) {
-      emit({ id, label, error: navigator.onLine === false ? '인터넷에 연결되어 있지 않습니다' : e.name === 'AbortError' ? '응답이 없습니다 (시간 초과)' : /요청이 많/.test(e.message) ? e.message : e.name === 'TypeError' ? '사전 서버에 연결하지 못했습니다. 잠시 뒤 다시 해 보세요' : '불러오지 못했습니다 (' + e.message + ')' });
+      emit({ id, label, error: navigator.onLine === false ? tl('인터넷에 연결되어 있지 않습니다') : e.name === 'AbortError' ? tl('응답이 없습니다 (시간 초과)') : /요청이 많|busy/.test(e.message) ? e.message : e.name === 'TypeError' ? tl('사전 서버에 연결하지 못했습니다. 잠시 뒤 다시 해 보세요') : tl('불러오지 못했습니다 (') + e.message + ')' });
       return null;
     }
   };
@@ -262,11 +263,11 @@ export async function lookup(rawWord, enabled, onPart) {
   const jobs = [];
   if (lang === 'en') {
     if (enabled.koWikt) {
-      const r = await run('koWikt', '영한 · 위키낱말사전', () => koWiktionary(cands, 'en'));
+      const r = await run('koWikt', tl('영한 · 위키낱말사전'), () => koWiktionary(cands, 'en'));
       if (r) base = r.word;
     }
     if (enabled.freeDict) {
-      jobs.push(run('freeDict', '영영 · Free Dictionary', async () => {
+      jobs.push(run('freeDict', tl('영영 · Free Dictionary'), async () => {
         for (const c of [base, ...cands.slice(1)].filter((v, i, a) => a.indexOf(v) === i).slice(0, 4)) {
           const r = await freeDictionary(c);
           if (r) return r;
@@ -275,20 +276,20 @@ export async function lookup(rawWord, enabled, onPart) {
         return enabled.enWikt ? enWiktionary([base, ...cands], 'en') : null;
       }));
     } else if (enabled.enWikt) {
-      jobs.push(run('enWikt', '영영 · 영어 위키낱말사전', () => enWiktionary([base, ...cands], 'en')));
+      jobs.push(run('enWikt', tl('영영 · 영어 위키낱말사전'), () => enWiktionary([base, ...cands], 'en')));
     }
   } else if (lang === 'ko') {
     if (enabled.koWikt) {
-      const r = await run('koWikt', '국어 · 위키낱말사전', () => koWiktionary(cands, 'ko'));
+      const r = await run('koWikt', tl('국어 · 위키낱말사전'), () => koWiktionary(cands, 'ko'));
       if (r) base = r.word;
     }
     if (enabled.enWikt) {
-      jobs.push(run('enWikt', '한영 · 영어 위키낱말사전', () =>
+      jobs.push(run('enWikt', tl('한영 · 영어 위키낱말사전'), () =>
         enWiktionary([base, ...cands].filter((v, i, a) => a.indexOf(v) === i), 'ko')));
     }
   } else {
-    if (enabled.enWikt) jobs.push(run('enWikt', '영어 위키낱말사전', () => enWiktionary(cands, null)));
-    if (enabled.koWikt) jobs.push(run('koWikt', '위키낱말사전', () => koWiktionary(cands, null)));
+    if (enabled.enWikt) jobs.push(run('enWikt', tl('영어 위키낱말사전'), () => enWiktionary(cands, null)));
+    if (enabled.koWikt) jobs.push(run('koWikt', tl('위키낱말사전'), () => koWiktionary(cands, null)));
   }
   await Promise.all(jobs);
   if (parts.some(p => p.result)) cache.set(key, parts);

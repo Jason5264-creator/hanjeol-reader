@@ -4,24 +4,25 @@
 //   w?: 굵기 배율, a?: 진하기(0~1), line?: 'solid'|'dashed'|'double' (일직선) }
 // w·a·line 이 없는 예전 획은 기본값(자유선)으로 그린다
 // color 'fg' = 지금 글자색 (밝은 배경·어두운 배경 어디서나 보이게)
+import { tl } from './i18n.js';
 
 export const TOOLS = [
-  { id: 'hl-yellow', tool: 'hl', color: '#f5d300', label: '노랑 형광펜' },
-  { id: 'hl-green', tool: 'hl', color: '#3ddc84', label: '초록 형광펜' },
-  { id: 'hl-pink', tool: 'hl', color: '#ff5fa2', label: '분홍 형광펜' },
-  { id: 'hl-blue', tool: 'hl', color: '#4fc3f7', label: '하늘 형광펜' },
-  { id: 'pen-red', tool: 'pen', color: '#ff5252', label: '빨강 색연필' },
-  { id: 'pen-blue', tool: 'pen', color: '#64b5f6', label: '파랑 색연필' },
-  { id: 'pen-white', tool: 'pen', color: '#f5f5f5', label: '흰색 색연필' },
-  { id: 'ball-fg', tool: 'ball', color: 'fg', label: '글자색 볼펜' },
-  { id: 'ball-blue', tool: 'ball', color: '#4d8dff', label: '파랑 볼펜' },
-  { id: 'ball-red', tool: 'ball', color: '#ff4d5e', label: '빨강 볼펜' },
-  { id: 'fountain-fg', tool: 'fountain', color: 'fg', label: '글자색 만년필' },
-  { id: 'fountain-blue', tool: 'fountain', color: '#6f8cff', label: '청색 만년필' },
-  { id: 'eraser', tool: 'eraser', color: '#999', label: '지우개' },
+  { id: 'hl-yellow', tool: 'hl', color: '#f5d300', label: tl('노랑 형광펜') },
+  { id: 'hl-green', tool: 'hl', color: '#3ddc84', label: tl('초록 형광펜') },
+  { id: 'hl-pink', tool: 'hl', color: '#ff5fa2', label: tl('분홍 형광펜') },
+  { id: 'hl-blue', tool: 'hl', color: '#4fc3f7', label: tl('하늘 형광펜') },
+  { id: 'pen-red', tool: 'pen', color: '#ff5252', label: tl('빨강 색연필') },
+  { id: 'pen-blue', tool: 'pen', color: '#64b5f6', label: tl('파랑 색연필') },
+  { id: 'pen-white', tool: 'pen', color: '#f5f5f5', label: tl('흰색 색연필') },
+  { id: 'ball-fg', tool: 'ball', color: 'fg', label: tl('글자색 볼펜') },
+  { id: 'ball-blue', tool: 'ball', color: '#4d8dff', label: tl('파랑 볼펜') },
+  { id: 'ball-red', tool: 'ball', color: '#ff4d5e', label: tl('빨강 볼펜') },
+  { id: 'fountain-fg', tool: 'fountain', color: 'fg', label: tl('글자색 만년필') },
+  { id: 'fountain-blue', tool: 'fountain', color: '#6f8cff', label: tl('청색 만년필') },
+  { id: 'eraser', tool: 'eraser', color: '#999', label: tl('지우개') },
 ];
 
-export const KIND_NAMES = { hl: '형광펜', pen: '색연필', ball: '볼펜', fountain: '만년필', eraser: '지우개' };
+export const KIND_NAMES = { hl: tl('형광펜'), pen: tl('색연필'), ball: tl('볼펜'), fountain: tl('만년필'), eraser: tl('지우개') };
 
 export const HL_ALPHA = 0.42;   // 형광펜 기본 진하기
 const BASE_W = { hl: 1.05, pen: 0.09, ball: 0.045, fountain: 0.085 }; // 굵기 (글자 크기 배)

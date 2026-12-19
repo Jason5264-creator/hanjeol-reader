@@ -2,6 +2,7 @@
 // - PDF 문서: 원래 PDF 를 그대로 두고, 필기한 쪽 위에 필기 그림(투명 PNG)만 얹는다 → 글자는 원래 품질 그대로
 //   (암호가 걸렸거나 쪽이 돌려져 있어 그대로 얹기 어려우면 쪽마다 그림으로 다시 그린다)
 // - 글 문서(워드·한글·글 파일 등): 원본 보기와 같은 비율로 A4 쪽에 글을 다시 배치하고 문단에 붙은 필기를 함께 그린다
+import { tl } from './i18n.js';
 import { InkLayer } from './ink.js';
 
 let libPromise = null;
@@ -11,7 +12,7 @@ function loadPdfLib() {
       const el = document.createElement('script');
       el.src = new URL('../vendor/pdf-lib.min.js', import.meta.url).href;
       el.onload = () => resolve(window.PDFLib);
-      el.onerror = () => { libPromise = null; reject(new Error('PDF 만들기 도구를 불러오지 못했습니다 (인터넷 연결 확인)')); };
+      el.onerror = () => { libPromise = null; reject(new Error(tl('PDF 만들기 도구를 불러오지 못했습니다 (인터넷 연결 확인)'))); };
       document.head.appendChild(el);
     });
   }
@@ -43,7 +44,7 @@ function drawInk(canvas, strokes, box, origin, em) {
 }
 
 const toBytes = (canvas, type, q) => new Promise((res, rej) =>
-  canvas.toBlob(b => (b ? b.arrayBuffer().then(a => res(new Uint8Array(a))) : rej(new Error('그림을 만들지 못했습니다'))), type, q));
+  canvas.toBlob(b => (b ? b.arrayBuffer().then(a => res(new Uint8Array(a))) : rej(new Error(tl('그림을 만들지 못했습니다')))), type, q));
 
 /* ---------- PDF 문서 ---------- */
 
@@ -65,7 +66,7 @@ async function pdfWithInk(doc, origInk, progress) {
     const pages = out.getPages();
     let k = 0;
     for (const pn of inked) {
-      progress(`필기 얹는 중… ${++k} / ${inked.length}쪽`);
+      progress(tl('필기 얹는 중… {0} / {1}쪽', [++k, inked.length]));
       const vp = (await doc.pdf.getPage(pn)).getViewport({ scale: 1 });
       const S = 3;   // 필기 그림 해상도 (pt 당 3픽셀)
       const cv = document.createElement('canvas');
@@ -83,7 +84,7 @@ async function pdfWithInk(doc, origInk, progress) {
   // 그대로 얹을 수 없으면: 쪽마다 그림으로
   out = await PDFLib.PDFDocument.create();
   for (let pn = 1; pn <= n; pn++) {
-    progress(`쪽 그리는 중… ${pn} / ${n}`);
+    progress(tl('쪽 그리는 중… {0} / {1}', [pn, n]));
     const page = await doc.pdf.getPage(pn);
     const vp1 = page.getViewport({ scale: 1 });
     const S = 2;
@@ -175,7 +176,7 @@ async function textWithInk(contentEl, origInk, title, progress) {
   const out = await PDFLib.PDFDocument.create();
   out.setTitle(title);
   for (let pi = 0; pi < pages; pi++) {
-    progress(`쪽 만드는 중… ${pi + 1} / ${pages}`);
+    progress(tl('쪽 만드는 중… {0} / {1}', [pi + 1, pages]));
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
     const ctx = cv.getContext('2d');

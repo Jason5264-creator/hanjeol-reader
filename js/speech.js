@@ -1,5 +1,6 @@
 // 읽어주기(음성 합성) · 내가 읽기(음성 인식) 도우미
 // 둘 다 브라우저 내장 Web Speech API 를 쓴다 (추가 설치·가입 없음).
+import { tl } from './i18n.js';
 
 /* ---------------- 언어 판별 ---------------- */
 
@@ -166,11 +167,11 @@ export class Listener {
       if (e.error === 'no-speech' || e.error === 'aborted') return;
       if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
         this.active = false;
-        this.onError?.('마이크 사용이 허용되지 않았습니다. 브라우저 설정에서 마이크를 허용해 주세요.');
+        this.onError?.(tl('마이크 사용이 허용되지 않았습니다. 브라우저 설정에서 마이크를 허용해 주세요.'));
       } else if (e.error === 'network') {
-        this.onError?.('음성 인식 서버에 연결하지 못했습니다 (인터넷 연결 필요)');
+        this.onError?.(tl('음성 인식 서버에 연결하지 못했습니다 (인터넷 연결 필요)'));
       } else if (e.error === 'language-not-supported') {
-        this.onError?.('이 기기에서 지원하지 않는 언어입니다');
+        this.onError?.(tl('이 기기에서 지원하지 않는 언어입니다'));
         this.active = false;
       }
     };
@@ -185,7 +186,7 @@ export class Listener {
         this.onState?.('stopped');
       }
     };
-    try { rec.start(); } catch (e) { this.onError?.('음성 인식을 시작하지 못했습니다'); }
+    try { rec.start(); } catch (e) { this.onError?.(tl('음성 인식을 시작하지 못했습니다')); }
   }
 
   stop() {

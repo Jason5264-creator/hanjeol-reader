@@ -5,6 +5,7 @@
 // paragraphs[i].skip  : 'pagenum' 쪽 번호 / 'header' 머리말·꼬리말 / 'footnote' 각주·미주 내용 → 구절로 읽을 때 건너뜀(설정)
 // paragraphs[i].notes : 본문 속 각주 번호 위치 [[시작, 끝], ...] (PDF 위첨자 숫자, DOCX 위첨자 등) → 읽을 때 뺌(설정)
 
+import { tl } from './i18n.js';
 import { isPageNumber } from './segment.js';
 
 const PDFJS_BASE = new URL('../vendor/pdfjs/', import.meta.url).href;
@@ -25,7 +26,7 @@ function loadScript(src) {
       const el = document.createElement('script');
       el.src = new URL(src, import.meta.url).href;
       el.onload = resolve;
-      el.onerror = () => reject(new Error('스크립트를 불러오지 못했습니다: ' + src));
+      el.onerror = () => reject(new Error(tl('스크립트를 불러오지 못했습니다: ') + src));
       document.head.appendChild(el);
     });
   }
@@ -59,7 +60,7 @@ export async function parseFile(file) {
     case 'docx': return parseZipXml(buf, 'docx');
     case 'pptx': return parseZipXml(buf, 'pptx');
     case 'old-office':
-      throw new Error('예전 형식(.doc / .ppt)은 아직 지원하지 않습니다. Word·PowerPoint에서 .docx / .pptx 로 저장한 뒤 열어 주세요.');
+      throw new Error(tl('예전 형식(.doc / .ppt)은 아직 지원하지 않습니다. Word·PowerPoint에서 .docx / .pptx 로 저장한 뒤 열어 주세요.'));
     default: return parseTxt(buf);
   }
 }
@@ -313,12 +314,12 @@ async function parseZipXml(buf, kind) {
   const paragraphs = [];
   if (kind === 'docx') {
     const f = zip.file('word/document.xml');
-    if (!f) throw new Error('docx 안에 word/document.xml 이 없습니다.');
+    if (!f) throw new Error(tl('docx 안에 word/document.xml 이 없습니다.'));
     paragraphs.push(...xmlParagraphs(await f.async('string')));
   } else if (kind === 'hwpx') {
     const re = /^Contents\/section(\d+)\.xml$/i;
     const secs = names.filter(n => re.test(n)).sort(byNumber(re));
-    if (!secs.length) throw new Error('hwpx 안에서 본문(Contents/section*.xml)을 찾지 못했습니다.');
+    if (!secs.length) throw new Error(tl('hwpx 안에서 본문(Contents/section*.xml)을 찾지 못했습니다.'));
     for (const n of secs) paragraphs.push(...xmlParagraphs(await zip.file(n).async('string'), +n.match(re)[1] + 1));
   } else if (kind === 'pptx') {
     const re = /^ppt\/slides\/slide(\d+)\.xml$/i;
@@ -334,7 +335,7 @@ async function parseZipXml(buf, kind) {
 // 브라우저 DecompressionStream 이 끝에서 오류를 낸다 → 오류 전까지 풀린 내용을 사용
 async function inflateRaw(u8) {
   if (typeof DecompressionStream === 'undefined') {
-    throw new Error('이 브라우저는 HWP 압축 해제를 지원하지 않습니다. 최신 크롬·사파리·엣지에서 열어 주세요.');
+    throw new Error(tl('이 브라우저는 HWP 압축 해제를 지원하지 않습니다. 최신 크롬·사파리·엣지에서 열어 주세요.'));
   }
   const ds = new DecompressionStream('deflate-raw');
   const writer = ds.writable.getWriter();
@@ -351,7 +352,7 @@ async function inflateRaw(u8) {
       total += value.length;
     }
   } catch (e) {
-    if (!total) throw new Error('HWP 본문 압축을 풀지 못했습니다: ' + e.message);
+    if (!total) throw new Error(tl('HWP 본문 압축을 풀지 못했습니다: ') + e.message);
   }
   const out = new Uint8Array(total);
   let off = 0;
@@ -399,18 +400,18 @@ async function parseHwp(buf) {
   cfb.FullPaths.forEach((p, i) => { streams[p.replace(/^[^/]*\//, '')] = cfb.FileIndex[i]; });
 
   const header = streams['FileHeader'];
-  if (!header) throw new Error('HWP 파일 머리(FileHeader)를 찾지 못했습니다. HWP 5.0 이상 문서인지 확인해 주세요.');
+  if (!header) throw new Error(tl('HWP 파일 머리(FileHeader)를 찾지 못했습니다. HWP 5.0 이상 문서인지 확인해 주세요.'));
   const h = new Uint8Array(header.content);
   const sig = new TextDecoder('ascii').decode(h.slice(0, 17));
-  if (sig !== 'HWP Document File') throw new Error('HWP 5.0 형식이 아닙니다 (HWP 3.0 이하 문서는 지원하지 않습니다).');
+  if (sig !== 'HWP Document File') throw new Error(tl('HWP 5.0 형식이 아닙니다 (HWP 3.0 이하 문서는 지원하지 않습니다).'));
   const props = new DataView(h.buffer, h.byteOffset).getUint32(36, true);
   const compressed = !!(props & 1);
-  if (props & 2) throw new Error('암호가 걸린 HWP 문서는 열 수 없습니다.');
-  if (props & 4) throw new Error('배포용(복사 방지) HWP 문서는 열 수 없습니다.');
+  if (props & 2) throw new Error(tl('암호가 걸린 HWP 문서는 열 수 없습니다.'));
+  if (props & 4) throw new Error(tl('배포용(복사 방지) HWP 문서는 열 수 없습니다.'));
 
   const re = /^BodyText\/Section(\d+)$/;
   const secNames = Object.keys(streams).filter(n => re.test(n)).sort(byNumber(re));
-  if (!secNames.length) throw new Error('HWP 본문(BodyText)을 찾지 못했습니다.');
+  if (!secNames.length) throw new Error(tl('HWP 본문(BodyText)을 찾지 못했습니다.'));
 
   const paragraphs = [];
   for (const name of secNames) {

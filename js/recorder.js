@@ -1,4 +1,5 @@
 // 내 목소리 녹음 (구절마다 한 토막씩)
+import { tl } from './i18n.js';
 
 export const recSupported = typeof navigator !== 'undefined' && !!navigator.mediaDevices?.getUserMedia && typeof MediaRecorder !== 'undefined';
 
@@ -30,8 +31,8 @@ export class VerseRecorder {
       this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
     } catch (e) {
       throw new Error(e.name === 'NotAllowedError'
-        ? '마이크 사용이 허용되지 않았습니다. 브라우저 설정에서 마이크를 허용해 주세요.'
-        : '마이크를 열지 못했습니다 (' + (e.message || e.name) + ')');
+        ? tl('마이크 사용이 허용되지 않았습니다. 브라우저 설정에서 마이크를 허용해 주세요.')
+        : tl('마이크를 열지 못했습니다 (') + (e.message || e.name) + ')');
     }
     this.mime = pickMime();
     try {
@@ -59,7 +60,7 @@ export class VerseRecorder {
   }
 
   start(meta, onAutoStop) {
-    if (!this.stream) throw new Error('마이크가 열려 있지 않습니다');
+    if (!this.stream) throw new Error(tl('마이크가 열려 있지 않습니다'));
     this.chunks = [];
     this.meta = meta;
     const rec = this.mime ? new MediaRecorder(this.stream, { mimeType: this.mime }) : new MediaRecorder(this.stream);

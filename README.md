@@ -1,10 +1,18 @@
 # 한절 리더 (Hanjeol Reader)
 
+**한국어** · [English](README.en.md)
+
 문서를 **한 구절씩 끊어서 어두운 화면에** 보여 주는 읽기 앱입니다.
 읽다가 손가락이나 펜으로 **형광펜·색연필 필기**를 할 수 있습니다.
 
 설치할 필요 없이 브라우저에서 바로 실행되는 웹앱(PWA)입니다.
 태블릿·휴대폰에서 "홈 화면에 추가"를 하면 일반 앱처럼 전체 화면으로 쓸 수 있고, 한 번 열어 둔 뒤에는 인터넷 없이도 동작합니다.
+
+**도움말 전체 (한국어 · English)**: 앱의 ❓ 도움말, 또는 [help.html](https://jason5264-creator.github.io/hanjeol-reader/help.html)
+
+**언어**: 앱 화면은 한국어와 영어로 볼 수 있습니다. 처음에는 기기 언어를 따르고(한국어 기기 → 한국어, 그 밖 → 영어),
+처음 화면의 `🌐 한국어 / English`나 ⚙ 설정 → `언어 · Language`에서 바꿉니다.
+모아보기·필기·단어장 파일은 어느 언어로 저장했든 서로 불러올 수 있습니다.
 
 ## 지원 문서
 
@@ -241,6 +249,9 @@ python3 -m http.server 8000
 ```
 index.html            화면 구성 (시작 / 구절 읽기 / 원본 / 메뉴)
 css/style.css         어두운 테마, 도구 모음
+js/i18n.js            화면 글 한국어 / English (tl, translateDOM)
+js/i18n-en.js         한국어 → 영어 사전
+help.html             도움말 전체 (한국어 · English)
 js/app.js             화면 전환, 손가락·펜 동작(톡·톡톡·밀기·길게 누르기·두 손가락), 원본 보기
 js/parsers.js         문서 → 문단 추출 (PDF, HWP, HWPX, DOCX, PPTX, TXT)
 js/segment.js         문단 → 구절(문장) 나누기, 한국어 보정
@@ -290,5 +301,6 @@ vendor/               pdf.js, JSZip, cfb, pdf-lib (각 라이선스 파일 포�
 - [pdf.js](https://github.com/mozilla/pdf.js) (Apache-2.0)
 - [JSZip](https://github.com/Stuk/jszip) (MIT 또는 GPLv3 중 선택)
 - [cfb](https://github.com/SheetJS/js-cfb) (Apache-2.0)
+- [pdf-lib](https://github.com/Hopding/pdf-lib) (MIT)
 
 HWP 파일 형식은 한글과컴퓨터가 공개한 「한글 문서 파일 형식 5.0」 문서를 참고했습니다.

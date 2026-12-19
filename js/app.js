@@ -1,3 +1,4 @@
+import { tl, isEn, locale, enOf, translateDOM, resolveLang } from './i18n.js';
 import { parseFile, loadJSZip, textToParagraphs, renderPdfPage, pdfPageSize, pdfRangeRects, pdfHit } from './parsers.js';
 import { segmentDocument, isSkippedPara } from './segment.js';
 import { InkLayer, FlowInk, TOOLS, KIND_NAMES, DEFAULT_OPTS as INK_DEFAULTS, drawSample } from './ink.js';
@@ -15,7 +16,7 @@ const SAMPLE_TEXT = `한절 리더에 오신 것을 환영합니다.
 
 이 앱은 문서를 한 구절씩 끊어서 어두운 화면에 보여 줍니다. 화면을 한 번 톡 치거나 오른쪽·아래로 밀면 다음 구절, 왼쪽·위로 밀면 이전 구절입니다.
 
-두 번 톡톡 치면 원본 문서가 나와서, 지금 읽던 자리가 어디인지 보여 줍니다. 오른쪽 위의 점 세 개를 누르면 기능키 줄이 나옵니다. 손가락 동작마다 무엇을 할지는 설정의 손가락 동작에서 바꿀 수 있습니다.
+두 번 톡톡 치면 원본 문서가 나와서, 지금 읽던 자리가 어디인지 보여 줍니다. 오른쪽 아래의 ⋯ 를 누르면 기능키 줄이 나옵니다. 손가락 동작마다 무엇을 할지는 설정의 손가락 동작에서 바꿀 수 있습니다.
 
 마음에 드는 구절에는 책갈피를 꽂거나 포스트잇을 붙이고, 복사하거나 다른 사람에게 보낼 수 있습니다.
 
@@ -25,6 +26,20 @@ const SAMPLE_TEXT = `한절 리더에 오신 것을 환영합니다.
 
 필기한 내용은 이 기기에 저장되므로, 같은 문서를 다시 열면 그대로 남아 있습니다. 이제 메뉴에서 다른 문서 열기를 눌러 PDF나 한글 문서를 열어 보세요.`;
 
+const SAMPLE_TEXT_EN = `Welcome to Hanjeol Reader.
+
+This app breaks a document into verses and shows them one at a time on a dark screen. Tap once or swipe right or down for the next verse; swipe left or up for the previous one.
+
+Double tap to see the original document and where you are in it. Press ⋯ at the bottom right to show the function bar. You can choose what each gesture does under Gestures in the settings.
+
+You can bookmark a verse you like, attach a sticky note to it, copy it, or send it to someone.
+
+Spread or pinch two fingers to make the text bigger or smaller. Find a size that is easy on your eyes.
+
+Rest a finger or a pen on the screen for a moment and the highlighter and colored pencil tools appear. Keep moving without lifting and you draw right away. Press the next button on the toolbar to go back to reading.
+
+Your ink is saved on this device, so it is still there when you open the same document again. Now choose Open another document in the menu and try a PDF, Word or HWP file.`;
+
 const DEFAULTS = {
   fontScale: 1, theme: 'black', bgColor: '#101820', fgColor: '#ece8df', bgLight: 0,
   photo: false, photoOpacity: 25, photoBlur: 0, photoFit: 'cover', photoSize: 45, font: 'sans', align: 'center', seg: 'sentence',
@@ -32,7 +47,8 @@ const DEFAULTS = {
   penDraws: true, context: false, tool: 'hl-yellow', origZoom: 1,
   flowScale: 1, flowFull: true,   // 화면가득 보기: 글자 크기 · 전체 화면
   ink: {},   // 필기 도구 굵기·투명도·선 모양 (ink.js DEFAULT_OPTS 위에 덮어씀) dimPdf: true,
-  dict: { koWikt: true, freeDict: true, enWikt: true },
+  dict: { koWikt: !isEn, freeDict: true, enWikt: true },
+  lang: 'auto',
   ttsRate: 1, voice: { ko: '', en: '' }, ttsWordHL: true, micAuto: true, micLang: 'auto', micRecord: false, skipPageNums: true, skipNoteMarks: true, skipNotes: true,
 };
 const settings = { ...DEFAULTS, ...store.load('settings', {}) };
@@ -95,14 +111,14 @@ function show(screen) {
 let ignorePops = 0;
 
 function syncBackGuard() {
-  const need = state.screen !== 'home';
+  const need = state.screen !== 'home' || !!$('helpDialog')?.open;
   const has = history.state?.hanjeol === true;
   if (need && !has) history.pushState({ hanjeol: true }, '');
   else if (!need && has) { ignorePops++; history.back(); }   // 버튼으로 처음 화면에 왔으면 표시를 치운다
 }
 
 function backStep() {
-  for (const d of ['menu', 'noteDialog', 'marksDialog', 'decoDialog', 'inkDialog', 'recDialog']) if ($(d).open) { $(d).close(); return; }
+  for (const d of ['helpDialog', 'menu', 'noteDialog', 'marksDialog', 'decoDialog', 'inkDialog', 'recDialog']) if ($(d).open) { $(d).close(); return; }
   if (!$('dictSheet').hidden || state.dictMode) { setDictMode(false); closeDict(); clearWordHL(); return; }
   if (state.drawMode) { setDrawMode(false); return; }
   if (state.screen === 'reader' && state.flow && !state.fnbar) { setFlow(false); return; }
@@ -125,9 +141,9 @@ window.addEventListener('popstate', () => {
 
 // 빨리 고르기 색: [배경, 글자, 이름]
 const SWATCHES = [
-  ['#000000', '#e9e6df', '검정'], ['#1c1c1e', '#e6e4de', '짙은 회색'], ['#0b1220', '#dfe6f0', '짙은 남색'],
-  ['#1a140d', '#e8d9bf', '어두운 갈색'], ['#0e1a13', '#d9e8dc', '짙은 초록'], ['#1b1020', '#eadcef', '짙은 보라'],
-  ['#3a3f44', '#f1f1ee', '회색'], ['#f4ecd8', '#3b3024', '종이'], ['#ffffff', '#1d1d1f', '흰색'],
+  ['#000000', '#e9e6df', tl('검정')], ['#1c1c1e', '#e6e4de', tl('짙은 회색')], ['#0b1220', '#dfe6f0', tl('짙은 남색')],
+  ['#1a140d', '#e8d9bf', tl('어두운 갈색')], ['#0e1a13', '#d9e8dc', tl('짙은 초록')], ['#1b1020', '#eadcef', tl('짙은 보라')],
+  ['#3a3f44', '#f1f1ee', tl('회색')], ['#f4ecd8', '#3b3024', tl('종이')], ['#ffffff', '#1d1d1f', tl('흰색')],
 ];
 const hexRgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
 const rgbHex = c => '#' + c.map(v => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
@@ -173,27 +189,27 @@ const verseKey = v => `${v.p}:${v.s}`;
 
 async function openFile(file, fromRecent = false) {
   if (state.flow) setFlow(false);
-  busy(true, `"${file.name}" 여는 중…`);
+  busy(true, tl('"{0}" 여는 중…', [file.name]));
   try {
     const doc = await parseFile(file);
     if (!doc.paragraphs.length) {
       throw new Error(doc.kind === 'pdf'
-        ? '이 PDF에서 글자를 찾지 못했습니다. 스캔한 이미지 PDF는 글자 인식(OCR)이 필요합니다.'
-        : '문서에서 글자를 찾지 못했습니다.');
+        ? tl('이 PDF에서 글자를 찾지 못했습니다. 스캔한 이미지 PDF는 글자 인식(OCR)이 필요합니다.')
+        : tl('문서에서 글자를 찾지 못했습니다.'));
     }
     const id = await store.docId(file);
     startDoc(doc, id, file.name);
     if (!fromRecent) store.addRecent(id, file).then(renderRecent);
   } catch (e) {
     console.error(e);
-    toast(e.message || '문서를 열지 못했습니다.', 4000);
+    toast(e.message || tl('문서를 열지 못했습니다.'), 4000);
   } finally {
     busy(false);
   }
 }
 
 function openSample() {
-  startDoc({ kind: 'txt', paragraphs: textToParagraphs(SAMPLE_TEXT) }, 'sample', '예시 글');
+  startDoc({ kind: 'txt', paragraphs: textToParagraphs(isEn ? SAMPLE_TEXT_EN : SAMPLE_TEXT) }, 'sample', tl('예시 글'));
 }
 
 function startDoc(doc, id, name) {
@@ -217,7 +233,7 @@ function startDoc(doc, id, name) {
   show('reader');
   ink.resize();
   showVerse(i, 0);
-  document.title = `${name} · 한절 리더`;
+  document.title = tl('{0} · 한절 리더', [name]);
 }
 
 function resegment() {
@@ -400,10 +416,10 @@ function updateSpeechBar(progress) {
   const tts = speech.mode === 'tts';
   $('sbIcon').textContent = tts ? '🔊' : '🎤';
   $('sbIcon').classList.toggle('live', tts ? !speech.paused : speech.listening);
-  $('sbText').textContent = tts ? (speech.paused ? '멈춤' : '읽어 주는 중') : (speech.listening ? '듣는 중' : '마이크 연결 중…');
+  $('sbText').textContent = tts ? (speech.paused ? tl('멈춤') : tl('읽어 주는 중')) : (speech.listening ? tl('듣는 중') : tl('마이크 연결 중…'));
   $('sbPlay').hidden = !tts;
   $('sbPlay').textContent = speech.paused ? '▶' : '⏸';
-  $('sbPlay').setAttribute('aria-label', speech.paused ? '계속 읽기' : '멈춤');
+  $('sbPlay').setAttribute('aria-label', speech.paused ? tl('계속 읽기') : tl('멈춤'));
   $('sbRateBox').hidden = !tts;
   $('sbRate').textContent = settings.ttsRate.toFixed(1) + '×';
   $('sbProg').hidden = tts;
@@ -435,7 +451,7 @@ function stopSpeech() {
 /* ----- 읽어주기 ----- */
 
 function startTts() {
-  if (!sp.ttsSupported) { toast('이 브라우저는 읽어주기를 지원하지 않습니다', 3000); return; }
+  if (!sp.ttsSupported) { toast(tl('이 브라우저는 읽어주기를 지원하지 않습니다'), 3000); return; }
   if (speech.mode) stopSpeech();
   speech.mode = 'tts';
   speech.paused = false;
@@ -459,7 +475,7 @@ function speakCurrent() {
     onEnd: ok => {
       if (!ok || speech.mode !== 'tts' || speech.paused || state.idx !== myIdx) return;
       setSpeechHL(0, 0);
-      if (state.idx >= state.verses.length - 1) { stopSpeech(); toast('끝까지 읽었습니다'); return; }
+      if (state.idx >= state.verses.length - 1) { stopSpeech(); toast(tl('끝까지 읽었습니다')); return; }
       speech.autoAdvance = true;
       showVerse(state.idx + 1, 1);
     },
@@ -490,7 +506,7 @@ function micLang() {
 
 function startMic() {
   if (!sp.sttSupported) {
-    toast('이 브라우저는 음성 인식을 지원하지 않습니다. 크롬·사파리·삼성 인터넷 최신 버전에서 써 주세요.', 4000);
+    toast(tl('이 브라우저는 음성 인식을 지원하지 않습니다. 크롬·사파리·삼성 인터넷 최신 버전에서 써 주세요.'), 4000);
     return;
   }
   if (speech.mode) stopSpeech();
@@ -501,7 +517,7 @@ function startMic() {
   speech.listener = new sp.Listener({
     onText: (full, raw) => {
       speech.heardFull = full;
-      $('heard').textContent = raw ? '들은 말: ' + raw : '';
+      $('heard').textContent = raw ? tl('들은 말: ') + raw : '';
       $('heard').hidden = !raw;
       checkMic();
     },
@@ -511,12 +527,12 @@ function startMic() {
   speech.listener.start(micLang());
   if (settings.micRecord && recSupported) {
     openRecorder().then(() => { if (speech.mode === 'mic') startClip(); else closeRecorder(); })
-      .catch(e => toast('녹음은 하지 못했습니다: ' + e.message, 3500));
+      .catch(e => toast(tl('녹음은 하지 못했습니다: ') + e.message, 3500));
   }
   sp.keepAwake(true);
   setSpeechHL(0, 0);
   updateSpeechBar(0);
-  toast('구절을 소리 내어 읽어 보세요', 1600);
+  toast(tl('구절을 소리 내어 읽어 보세요'), 1600);
 }
 
 function checkMic() {
@@ -535,7 +551,7 @@ function checkMic() {
   speech.pending = true;
   speech.consumed += a.i;
   if (state.idx >= state.verses.length - 1) {
-    setTimeout(() => { stopSpeech(); toast('끝까지 읽었습니다 👏', 2500); }, 500);
+    setTimeout(() => { stopSpeech(); toast(tl('끝까지 읽었습니다 👏'), 2500); }, 500);
     return;
   }
   clearTimeout(speech.advTimer);
@@ -614,13 +630,13 @@ async function finishClip() {
   try {
     await store.saveRecording({ ...clip.meta, blob: clip.blob, mime: clip.mime, duration: clip.duration });
     rec.keys.add(clip.meta.key);
-  } catch (e) { toast('녹음을 저장하지 못했습니다 (저장 공간 부족?)', 3000); }
+  } catch (e) { toast(tl('녹음을 저장하지 못했습니다 (저장 공간 부족?)'), 3000); }
   updateMyVoiceChip();
   return clip;
 }
 
 async function startRecording() {
-  if (!recSupported) { toast('이 브라우저는 녹음을 지원하지 않습니다', 3000); return; }
+  if (!recSupported) { toast(tl('이 브라우저는 녹음을 지원하지 않습니다'), 3000); return; }
   if (speech.mode) stopSpeech();
   speech.mode = 'rec';
   speech.recStopped = false;
@@ -631,7 +647,7 @@ async function startRecording() {
   if (speech.mode !== 'rec') { closeRecorder(); return; }
   startClip();
   sp.keepAwake(true);
-  toast('녹음 중 · 톡 치면 다음 구절로 넘어가며 계속 녹음합니다', 2400);
+  toast(tl('녹음 중 · 톡 치면 다음 구절로 넘어가며 계속 녹음합니다'), 2400);
 }
 
 async function stopRecording() {
@@ -641,7 +657,7 @@ async function stopRecording() {
   const clip = await finishClip();
   closeRecorder();
   sp.keepAwake(false);
-  if (!clip) toast('녹음이 너무 짧아 저장하지 않았습니다');
+  if (!clip) toast(tl('녹음이 너무 짧아 저장하지 않았습니다'));
   await loadRecInfo();
 }
 
@@ -670,17 +686,17 @@ function updateRecBar() {
   $('sbRecStop').hidden = !recording;
   $('sbRecDone').hidden = recording || speech.recStopped !== true;
   if (recording) {
-    $('sbText').textContent = '녹음 중 ' + fmtTime(rec.recorder.elapsed());
+    $('sbText').textContent = tl('녹음 중 ') + fmtTime(rec.recorder.elapsed());
     $('sbLevel').firstChild.style.width = Math.round(rec.recorder.level() * 100) + '%';
   } else if (speech.recStopped) {
     const info = speech.recInfo;
-    $('sbText').textContent = info ? `구절 ${state.idx + 1} 녹음 ${fmtTime(info.duration)}` : '이 구절은 녹음 없음';
+    $('sbText').textContent = info ? tl('구절 {0} 녹음 {1}', [state.idx + 1, fmtTime(info.duration)]) : tl('이 구절은 녹음 없음');
     for (const id of ['sbMine', 'sbBoth', 'sbDown', 'sbDel']) $(id).hidden = !info;
-    $('sbRedo').textContent = info ? '⏺ 다시' : '⏺ 녹음';
+    $('sbRedo').textContent = info ? tl('⏺ 다시') : tl('⏺ 녹음');
     $('sbMine').classList.toggle('playing', rec.playing === 'mine');
     $('sbOrig').classList.toggle('playing', rec.playing === 'orig');
   } else {
-    $('sbText').textContent = '마이크 여는 중…';
+    $('sbText').textContent = tl('마이크 여는 중…');
   }
 }
 
@@ -689,7 +705,7 @@ function updateMyVoiceChip() {
   const has = !!v && rec.keys.has(verseKey(v));
   const busyRec = !!rec.recorder?.recording || speech.mode === 'mic';
   $('myVoice').hidden = !has || busyRec || state.screen !== 'reader' || (speech.mode === 'rec' && speech.recStopped);
-  $('myVoice').textContent = rec.playing === 'mine' ? '⏸ 내 목소리' : '🎧 내 목소리';
+  $('myVoice').textContent = rec.playing === 'mine' ? tl('⏸ 내 목소리') : tl('🎧 내 목소리');
   $('myVoice').classList.toggle('playing', rec.playing === 'mine');
 }
 
@@ -709,7 +725,7 @@ function setPlaying(what) {
 async function playMine(after) {
   const v = state.verses[state.idx];
   const r = v && await store.getRecording(state.id, verseKey(v)).catch(() => null);
-  if (!r) { toast('이 구절은 녹음이 없습니다'); return; }
+  if (!r) { toast(tl('이 구절은 녹음이 없습니다')); return; }
   stopPlayback();
   const a = new Audio(URL.createObjectURL(r.blob));
   rec.audio = a;
@@ -719,13 +735,13 @@ async function playMine(after) {
     after?.();
   };
   setPlaying('mine');
-  a.play().catch(() => { toast('재생하지 못했습니다'); rec.audio = null; setPlaying(null); });
+  a.play().catch(() => { toast(tl('재생하지 못했습니다')); rec.audio = null; setPlaying(null); });
 }
 
 function playOriginal(after) {
   const v = state.verses[state.idx];
   if (!v) return;
-  if (!sp.ttsSupported) { toast('이 브라우저는 읽어주기를 지원하지 않습니다'); return; }
+  if (!sp.ttsSupported) { toast(tl('이 브라우저는 읽어주기를 지원하지 않습니다')); return; }
   stopPlayback();
   const lang = sp.verseLang(v.text);
   setPlaying('orig');
@@ -746,14 +762,14 @@ async function downloadRecording() {
   if (!r) return;
   const a = document.createElement('a');
   a.href = URL.createObjectURL(r.blob);
-  a.download = `${state.name.replace(/\.[^.]+$/, '')}-구절${state.idx + 1}.${fileExt(r.mime)}`;
+  a.download = tl('{0}-구절{1}.{2}', [state.name.replace(/\.[^.]+$/, ''), state.idx + 1, fileExt(r.mime)]);
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
 async function deleteRecording() {
   const v = state.verses[state.idx];
-  if (!v || !confirm('이 구절의 녹음을 지울까요?')) return;
+  if (!v || !confirm(tl('이 구절의 녹음을 지울까요?'))) return;
   stopPlayback();
   await store.removeRecording(state.id, verseKey(v));
   rec.keys.delete(verseKey(v));
@@ -764,11 +780,11 @@ function fillVoiceSelects() {
   for (const [id, lang] of [['sVoiceKo', 'ko'], ['sVoiceEn', 'en']]) {
     const sel = $(id);
     sel.innerHTML = '';
-    const def = el('option', null, '기본');
+    const def = el('option', null, tl('기본'));
     def.value = '';
     sel.appendChild(def);
     for (const v of sp.voicesFor(lang)) {
-      const o = el('option', null, v.name + (v.localService ? '' : ' (온라인)'));
+      const o = el('option', null, v.name + (v.localService ? '' : tl(' (온라인)')));
       o.value = v.voiceURI;
       sel.appendChild(o);
     }
@@ -778,12 +794,12 @@ function fillVoiceSelects() {
 }
 
 function next() {
-  if (state.idx >= state.verses.length - 1) { toast('마지막 구절입니다'); return; }
+  if (state.idx >= state.verses.length - 1) { toast(tl('마지막 구절입니다')); return; }
   showVerse(state.idx + 1, 1);
 }
 
 function prev() {
-  if (state.idx <= 0) { toast('첫 구절입니다'); return; }
+  if (state.idx <= 0) { toast(tl('첫 구절입니다')); return; }
   showVerse(state.idx - 1, -1);
 }
 
@@ -846,7 +862,7 @@ function syncInkOpts() {
   const w = $('tbWidth');
   [w.min, w.max, w.step] = wRange;
   w.value = o[wKey];
-  $('tbWidthLabel').textContent = kind === 'eraser' ? '크기' : '굵기';
+  $('tbWidthLabel').textContent = kind === 'eraser' ? tl('크기') : tl('굵기');
   $('tbWidthVal').textContent = `${Math.round(o[wKey] * 100)}%`;
   if (aKey) {
     const al = $('tbAlpha');
@@ -910,7 +926,7 @@ function setDictMode(on) {
   document.body.classList.toggle('dict-mode', on);
   $('fnDict').classList.toggle('on', on);
   if (!on) { clearWordHL(); closeDict(); }
-  else toast('낱말 위에 손가락을 대 보세요', 1400);
+  else toast(tl('낱말 위에 손가락을 대 보세요'), 1400);
 }
 
 function caretAt(x, y) {
@@ -1028,16 +1044,16 @@ function openDict(p) {
     const w = wb.findAny(word, base, lang);
     saveBtn.textContent = w ? '★' : '☆';
     saveBtn.classList.toggle('on', !!w);
-    saveBtn.title = w ? '단어장에서 빼기' : '단어장에 저장';
+    saveBtn.title = w ? tl('단어장에서 빼기') : tl('단어장에 저장');
     return w;
   };
   markSaved();
   saveBtn.onclick = () => {
     const w = wb.findAny(word, base, lang);
-    if (w) { wb.remove(w.id); toast('단어장에서 뺐습니다'); }
+    if (w) { wb.remove(w.id); toast(tl('단어장에서 뺐습니다')); }
     else {
       wb.add({ word, base, lang, meaning: meaningFrom(parts), ...ctx });
-      toast('단어장에 저장했습니다');
+      toast(tl('단어장에 저장했습니다'));
     }
     markSaved();
     refreshVerseText();
@@ -1047,9 +1063,9 @@ function openDict(p) {
   body.scrollTop = 0;
   const enabled = settings.dict;
   if (!enabled.koWikt && !enabled.freeDict && !enabled.enWikt) {
-    body.appendChild(el('p', 'none', '설정에서 사전을 하나 이상 켜 주세요.'));
+    body.appendChild(el('p', 'none', tl('설정에서 사전을 하나 이상 켜 주세요.')));
   } else {
-    body.appendChild(el('p', 'loading', '찾는 중…'));
+    body.appendChild(el('p', 'loading', tl('찾는 중…')));
   }
   const links = $('dictLinks');
   links.innerHTML = '';
@@ -1073,17 +1089,17 @@ function openDict(p) {
     const src = el('div', 'dsrc');
     src.appendChild(el('span', null, part.label));
     if (part.result?.link) {
-      const a = el('a', null, '원문 ↗'); a.href = part.result.link; a.target = '_blank'; a.rel = 'noopener noreferrer';
+      const a = el('a', null, tl('원문 ↗')); a.href = part.result.link; a.target = '_blank'; a.rel = 'noopener noreferrer';
       src.appendChild(a);
     }
     sec.appendChild(src);
     if (part.error) sec.appendChild(el('p', 'err', part.error));
-    else if (!part.result) sec.appendChild(el('p', 'none', '이 사전에는 없습니다.'));
+    else if (!part.result) sec.appendChild(el('p', 'none', tl('이 사전에는 없습니다.')));
     else {
       found++;
       const res = part.result;
       if (res.word && res.word.toLowerCase() !== word.toLowerCase()) {
-        sec.appendChild(el('p', 'base', `→ 기본형 "${res.word}"`));
+        sec.appendChild(el('p', 'base', tl('→ 기본형 "{0}"', [res.word])));
         $('dictWord').textContent = `${word} (${res.word})`;
       }
       if (res.phonetic) $('dictPhon').textContent = res.phonetic;
@@ -1104,7 +1120,7 @@ function openDict(p) {
   }).then(() => {
     if (req !== dictReq) return;
     body.querySelector('.loading')?.remove();
-    if (!done) body.appendChild(el('p', 'none', '찾을 수 없습니다.'));
+    if (!done) body.appendChild(el('p', 'none', tl('찾을 수 없습니다.')));
   });
 }
 
@@ -1157,7 +1173,7 @@ function closeWordbook() {
 }
 
 function boxDots(w) {
-  if (w.mastered) return '✓ 외움';
+  if (w.mastered) return tl('✓ 외움');
   return '●'.repeat(w.box) + '○'.repeat(wb.MAX_BOX - w.box);
 }
 
@@ -1188,9 +1204,9 @@ function renderWordbook() {
   else list.sort((a, b) => b.added - a.added);
 
   const due = wb.dueList().length;
-  $('wbTitle').textContent = `단어장 (${total})`;
-  $('wbReview').textContent = due ? `복습 ${due}` : '복습';
-  $('wbSummary').textContent = total ? `${list.length}개 보는 중 · 오늘 복습할 낱말 ${due}개` : '';
+  $('wbTitle').textContent = tl('단어장 ({0})', [total]);
+  $('wbReview').textContent = due ? tl('복습 {0}', [due]) : tl('복습');
+  $('wbSummary').textContent = total ? tl('{0}개 보는 중 · 오늘 복습할 낱말 {1}개', [list.length, due]) : '';
   $('wbEmpty').hidden = total > 0;
 
   const ul = $('wbList');
@@ -1202,23 +1218,23 @@ function renderWordbook() {
     if (w.base && w.base !== w.word) head.appendChild(el('span', 'b', `(${w.base})`));
     head.appendChild(el('span', 'boxes' + (w.mastered ? ' done' : ''), boxDots(w)));
     li.appendChild(head);
-    li.appendChild(el('div', 'wb-m' + (w.meaning ? '' : ' empty'), w.meaning || '뜻이 비어 있습니다 (📖 사전 또는 ✎ 로 채우기)'));
+    li.appendChild(el('div', 'wb-m' + (w.meaning ? '' : ' empty'), w.meaning || tl('뜻이 비어 있습니다 (📖 사전 또는 ✎ 로 채우기)')));
     if (w.sentence) { const s = el('div', 'wb-s'); sentenceWithMark(s, w); li.appendChild(s); }
-    li.appendChild(el('div', 'wb-meta', [w.doc, new Date(w.added).toLocaleDateString('ko-KR')].filter(Boolean).join(' · ')));
+    li.appendChild(el('div', 'wb-meta', [w.doc, new Date(w.added).toLocaleDateString(locale)].filter(Boolean).join(' · ')));
     const act = el('div', 'wb-act');
     const btn = (label, fn) => { const b = el('button', null, label); b.onclick = fn; act.appendChild(b); };
-    btn('📖 사전', () => openDict({ word: w.base || w.word, context: { sentence: w.sentence, doc: w.doc, docId: w.docId, key: w.key } }));
+    btn(tl('📖 사전'), () => openDict({ word: w.base || w.word, context: { sentence: w.sentence, doc: w.doc, docId: w.docId, key: w.key } }));
     btn('🔊', () => speak(w.base || w.word, w.lang));
-    if (w.key && w.docId) btn('↪ 문장으로', () => goToSentence(w));
-    btn('✎ 뜻', () => {
-      const m = prompt(`"${w.word}" 의 뜻`, w.meaning || '');
+    if (w.key && w.docId) btn(tl('↪ 문장으로'), () => goToSentence(w));
+    btn(tl('✎ 뜻'), () => {
+      const m = prompt(tl('"{0}" 의 뜻', [w.word]), w.meaning || '');
       if (m !== null) { wb.update(w.id, { meaning: m.trim() }); renderWordbook(); }
     });
-    btn(w.mastered ? '↺ 다시 외우기' : '✓ 외웠음', () => {
+    btn(w.mastered ? tl('↺ 다시 외우기') : tl('✓ 외웠음'), () => {
       wb.update(w.id, w.mastered ? { mastered: false, box: 0, due: Date.now() } : { mastered: true });
       renderWordbook();
     });
-    btn('🗑', () => { if (confirm(`"${w.word}" 를 단어장에서 뺄까요?`)) { wb.remove(w.id); renderWordbook(); } });
+    btn('🗑', () => { if (confirm(tl('"{0}" 를 단어장에서 뺄까요?', [w.word]))) { wb.remove(w.id); renderWordbook(); } });
     li.appendChild(act);
     ul.appendChild(li);
   }
@@ -1228,7 +1244,7 @@ async function goToSentence(w) {
   const [p, sOff] = w.key.split(':').map(Number);
   if (w.docId !== state.id) {
     const rec = await store.getRecent(w.docId);
-    if (!rec) { toast(`"${w.doc}" 문서를 다시 열어 주세요 (최근 문서에 없습니다)`, 3000); return; }
+    if (!rec) { toast(tl('"{0}" 문서를 다시 열어 주세요 (최근 문서에 없습니다)', [w.doc]), 3000); return; }
     await openFile(new File([rec.blob], rec.name), true);
     if (w.docId !== state.id) return;
   }
@@ -1245,8 +1261,8 @@ function startReview() {
   let list = wb.dueList();
   if (!list.length) {
     list = wb.learningList();
-    if (!list.length) { toast(wb.all().length ? '외우는 중인 낱말이 없습니다' : '저장한 낱말이 없습니다'); return; }
-    if (!confirm('오늘 복습할 낱말은 다 했습니다. 외우는 중인 낱말을 미리 복습할까요?')) return;
+    if (!list.length) { toast(wb.all().length ? tl('외우는 중인 낱말이 없습니다') : tl('저장한 낱말이 없습니다')); return; }
+    if (!confirm(tl('오늘 복습할 낱말은 다 했습니다. 외우는 중인 낱말을 미리 복습할까요?'))) return;
   }
   rvQueue = list.slice(0, 50);
   rvPos = 0;
@@ -1258,7 +1274,7 @@ function startReview() {
 function showCard() {
   if (rvPos >= rvQueue.length) {
     $('review').hidden = true;
-    toast(`복습 끝! 알아요 ${rvDone.yes} · 몰라요 ${rvDone.no}`, 2500);
+    toast(tl('복습 끝! 알아요 {0} · 몰라요 {1}', [rvDone.yes, rvDone.no]), 2500);
     renderWordbook();
     return;
   }
@@ -1268,7 +1284,7 @@ function showCard() {
   $('rvWord').textContent = w.word;
   sentenceWithMark($('rvSentence'), w);
   $('rvMeaning').hidden = true;
-  $('rvMeaning').textContent = (w.base && w.base !== w.word ? `(${w.base}) ` : '') + (w.meaning || '뜻이 저장되어 있지 않습니다');
+  $('rvMeaning').textContent = (w.base && w.base !== w.word ? `(${w.base}) ` : '') + (w.meaning || tl('뜻이 저장되어 있지 않습니다'));
   $('rvHint').hidden = false;
 }
 
@@ -1310,17 +1326,17 @@ function persistInk() {
 
 function undoStroke() {
   if (state.screen === 'original') {
-    if (!origInk.undo()) toast('되돌릴 필기가 없습니다');
+    if (!origInk.undo()) toast(tl('되돌릴 필기가 없습니다'));
     else persistOrigInk();
     return;
   }
   if (state.flow) {
-    if (!flowInk.undo()) toast('되돌릴 필기가 없습니다');
+    if (!flowInk.undo()) toast(tl('되돌릴 필기가 없습니다'));
     else persistFlowInk();
     return;
   }
   const v = state.verses[state.idx];
-  if (!v || !ink.undo()) { toast('되돌릴 필기가 없습니다'); return; }
+  if (!v || !ink.undo()) { toast(tl('되돌릴 필기가 없습니다')); return; }
   persistInk();
 }
 
@@ -1488,30 +1504,30 @@ function tap(x, y) {
 /* ---------- 손가락 동작 → 할 일 (설정에서 바꿈) ---------- */
 
 const GESTURES = [
-  ['tap', '한 번 톡'], ['double', '두 번 톡톡'],
-  ['left', '← 왼쪽 밀기'], ['right', '→ 오른쪽 밀기'],
-  ['up', '↑ 위로 밀기'], ['down', '↓ 아래로 밀기'],
-  ['long', '길게 누르기'],
+  ['tap', tl('한 번 톡')], ['double', tl('두 번 톡톡')],
+  ['left', tl('← 왼쪽 밀기')], ['right', tl('→ 오른쪽 밀기')],
+  ['up', tl('↑ 위로 밀기')], ['down', tl('↓ 아래로 밀기')],
+  ['long', tl('길게 누르기')],
 ];
 const ACTIONS = {
-  next:     ['다음 구절', () => next()],
-  prev:     ['이전 구절', () => prev()],
-  original: ['원본 보기', () => openOriginal()],
-  fnbar:    ['기능키 줄 보이기·숨기기', () => showFnBar(!state.fnbar)],
-  menu:     ['설정 열기', () => openMenu()],
-  draw:     ['필기 (형광펜·색연필)', () => setDrawMode(true)],
-  flow:     ['화면가득 보기 (위아래로 밀어 읽기)', () => setFlow(!state.flow)],
-  tts:      ['읽어주기 시작·멈춤', () => (speech.mode === 'tts' ? stopSpeech() : startTts())],
-  dict:     ['사전 켜기·끄기', () => { showFnBar(true); setDictMode(!state.dictMode); }],
-  words:    ['단어장', () => openWordbook()],
-  mark:     ['책갈피 꽂기·빼기', () => toggleBookmark()],
-  note:     ['포스트잇 붙이기', () => openNote()],
-  marks:    ['책갈피·포스트잇 모아보기', () => openMarks()],
-  copy:     ['구절 복사', () => copyVerse()],
-  share:    ['구절 보내기', () => shareVerse()],
-  deco:     ['표시 남기기 (줄·색·아이콘)', () => openDeco()],
-  exit:     ['나가기 (문서 닫기)', () => exitDocument()],
-  none:     ['아무것도 안 함', () => {}],
+  next:     [tl('다음 구절'), () => next()],
+  prev:     [tl('이전 구절'), () => prev()],
+  original: [tl('원본 보기'), () => openOriginal()],
+  fnbar:    [tl('기능키 줄 보이기·숨기기'), () => showFnBar(!state.fnbar)],
+  menu:     [tl('설정 열기'), () => openMenu()],
+  draw:     [tl('필기 (형광펜·색연필)'), () => setDrawMode(true)],
+  flow:     [tl('화면가득 보기 (위아래로 밀어 읽기)'), () => setFlow(!state.flow)],
+  tts:      [tl('읽어주기 시작·멈춤'), () => (speech.mode === 'tts' ? stopSpeech() : startTts())],
+  dict:     [tl('사전 켜기·끄기'), () => { showFnBar(true); setDictMode(!state.dictMode); }],
+  words:    [tl('단어장'), () => openWordbook()],
+  mark:     [tl('책갈피 꽂기·빼기'), () => toggleBookmark()],
+  note:     [tl('포스트잇 붙이기'), () => openNote()],
+  marks:    [tl('책갈피·포스트잇 모아보기'), () => openMarks()],
+  copy:     [tl('구절 복사'), () => copyVerse()],
+  share:    [tl('구절 보내기'), () => shareVerse()],
+  deco:     [tl('표시 남기기 (줄·색·아이콘)'), () => openDeco()],
+  exit:     [tl('나가기 (문서 닫기)'), () => exitDocument()],
+  none:     [tl('아무것도 안 함'), () => {}],
 };
 
 function gesture(name) {
@@ -1568,7 +1584,7 @@ function buildTextOriginal() {
   c.style.setProperty('--oz', settings.origZoom);
   c.innerHTML = '';
   const { paragraphs, kind } = state.doc;
-  const label = kind === 'pptx' ? '슬라이드' : (kind === 'hwp' || kind === 'hwpx') ? '구역' : '쪽';
+  const label = kind === 'pptx' ? tl('슬라이드') : (kind === 'hwp' || kind === 'hwpx') ? tl('구역') : tl('쪽');
   let vi = 0, lastPage = null;
   paragraphs.forEach((para, p) => {
     if (para.page && para.page !== lastPage && (kind === 'pptx' || lastPage !== null)) {
@@ -1734,7 +1750,7 @@ function originalBadge(e, kind) {
   if (kind === 'bm') {
     el.className = 'obm';
     el.textContent = '🔖';
-    el.title = `${e.i + 1}번째 구절 책갈피`;
+    el.title = tl('{0}번째 구절 책갈피', [e.i + 1]);
   } else if (kind === 'icon') {
     el.className = 'oicon';
     el.textContent = e.deco.icon;
@@ -1742,7 +1758,7 @@ function originalBadge(e, kind) {
     el.className = 'onote';
     el.textContent = e.note.text;
     el.style.background = e.note.color;
-    el.title = '포스트잇 — 누르면 이 구절로';
+    el.title = tl('포스트잇 — 누르면 이 구절로');
   }
   return el;
 }
@@ -1864,17 +1880,17 @@ async function exportOrigPdf() {
   if (state.drawMode) setDrawMode(false);
   if (state.screen !== 'original') { $('inkDialog').open && $('inkDialog').close(); await openOriginal(); }
   const n = flowInkCount(state.origInk);
-  busy(true, 'PDF 만드는 중…');
+  busy(true, tl('PDF 만드는 중…'));
   try {
     const blob = await exportOriginalPdf({
-      doc: state.doc, origInk: state.origInk, contentEl: $('origContent'), title: docTitle() || '한절 리더',
+      doc: state.doc, origInk: state.origInk, contentEl: $('origContent'), title: docTitle() || tl('한절 리더'),
       progress: t => busy(true, t),
     });
-    saveFile(`${(docTitle() || '문서').replace(/[\\/:*?"<>|]/g, '_')} 필기.pdf`, blob, 'application/pdf');
-    toast(n ? `필기 ${n}곳을 넣은 PDF를 저장했습니다` : '필기 없이 원본만 PDF로 저장했습니다 (원본 보기에서 그린 필기가 들어갑니다)', 3500);
+    saveFile(tl('{0} 필기.pdf', [(docTitle() || tl('문서')).replace(/[\\/:*?"<>|]/g, '_')]), blob, 'application/pdf');
+    toast(n ? tl('필기 {0}곳을 넣은 PDF를 저장했습니다', [n]) : tl('필기 없이 원본만 PDF로 저장했습니다 (원본 보기에서 그린 필기가 들어갑니다)'), 3500);
   } catch (e) {
     console.error(e);
-    toast(e?.message?.includes('도구') ? e.message : 'PDF를 만들지 못했습니다', 3500);
+    toast(e?.message?.includes(tl('도구')) ? e.message : tl('PDF를 만들지 못했습니다'), 3500);
   } finally { busy(false); }
 }
 
@@ -1968,7 +1984,7 @@ origScroll.addEventListener('touchend', e => {
 /* ================= 메뉴 ================= */
 
 function openMenu() {
-  $('menuTitle').textContent = state.name || '설정';
+  $('menuTitle').textContent = state.name || tl('설정');
   $('sFont').value = settings.fontScale;
   $('sTheme').value = settings.theme;
   syncColorInputs();
@@ -1987,7 +2003,7 @@ function openMenu() {
   $('sSkipNotes').checked = settings.skipNotes;
   $('sMicRecord').checked = settings.micRecord;
   store.recordingStats().then(st => {
-    $('mClearRec').textContent = st.count ? `녹음 모두 지우기 (${st.count}개 · ${(st.bytes / 1048576).toFixed(1)}MB)` : '녹음 없음';
+    $('mClearRec').textContent = st.count ? tl('녹음 모두 지우기 ({0}개 · {1}MB)', [st.count, (st.bytes / 1048576).toFixed(1)]) : tl('녹음 없음');
     $('mClearRec').disabled = !st.count;
   });
   fillVoiceSelects();
@@ -2007,7 +2023,7 @@ let photoURL = null;
 
 // 고른 사진은 화면에 맞게 줄여서 기기 안(IndexedDB)에만 저장한다
 async function choosePhoto(file) {
-  if (!file || !file.type.startsWith('image/')) { toast('사진 파일이 아닙니다'); return; }
+  if (!file || !file.type.startsWith('image/')) { toast(tl('사진 파일이 아닙니다')); return; }
   try {
     const bmp = await createImageBitmap(file);
     const k = Math.min(1, 2000 / Math.max(bmp.width, bmp.height));
@@ -2021,10 +2037,10 @@ async function choosePhoto(file) {
     await store.saveAsset('bgPhoto', blob);
     setPhotoBlob(blob);
     settings.photo = true; saveSettings(); applyPhoto(); syncPhotoInputs();
-    toast('배경 사진을 넣었습니다');
+    toast(tl('배경 사진을 넣었습니다'));
   } catch (err) {
     console.error(err);
-    toast('이 사진을 열 수 없습니다');
+    toast(tl('이 사진을 열 수 없습니다'));
   }
 }
 
@@ -2065,7 +2081,7 @@ function applyPhoto() {
 
 function syncPhotoInputs() {
   const on = !!(settings.photo && photoURL);
-  $('mPhoto').textContent = on ? '사진 바꾸기' : '사진 고르기';
+  $('mPhoto').textContent = on ? tl('사진 바꾸기') : tl('사진 고르기');
   $('mPhotoDel').hidden = !on;
   $('photoOpts').hidden = !on;
   $('sPhotoOp').value = settings.photoOpacity;
@@ -2102,8 +2118,8 @@ function toggleBookmark() {
   const v = curVerse();
   if (!v) return;
   const k = verseKey(v);
-  if (state.marks[k]) { delete state.marks[k]; toast('책갈피를 뺐습니다'); }
-  else { state.marks[k] = { time: Date.now() }; toast('🔖 책갈피를 꽂았습니다'); }
+  if (state.marks[k]) { delete state.marks[k]; toast(tl('책갈피를 뺐습니다')); }
+  else { state.marks[k] = { time: Date.now() }; toast(tl('🔖 책갈피를 꽂았습니다')); }
   saveMarks();
   updateMarkBadges();
   applyVerseDeco();
@@ -2145,8 +2161,8 @@ function saveNote() {
   const v = curVerse();
   const text = $('noteText').value.trim();
   const k = verseKey(v);
-  if (text) { state.notes[k] = { text, color: noteColor, time: Date.now() }; toast('📝 포스트잇을 붙였습니다'); }
-  else if (state.notes[k]) { delete state.notes[k]; toast('포스트잇을 뗐습니다'); }
+  if (text) { state.notes[k] = { text, color: noteColor, time: Date.now() }; toast(tl('📝 포스트잇을 붙였습니다')); }
+  else if (state.notes[k]) { delete state.notes[k]; toast(tl('포스트잇을 뗐습니다')); }
   saveNotes();
   $('noteDialog').close();
   updateMarkBadges();
@@ -2157,7 +2173,7 @@ function deleteNote() {
   saveNotes();
   $('noteDialog').close();
   updateMarkBadges();
-  toast('포스트잇을 뗐습니다');
+  toast(tl('포스트잇을 뗐습니다'));
 }
 
 // 저장된 열쇠("문단:시작")로 구절 번호 찾기. 구절 단위를 바꿨으면 그 자리를 품은 구절로
@@ -2214,9 +2230,9 @@ function renderMarks() {
     del.type = 'button';
     del.className = 'del';
     del.textContent = '✕';
-    del.title = '책갈피·포스트잇 지우기';
+    del.title = tl('책갈피·포스트잇 지우기');
     del.onclick = () => {
-      if ((e.note || e.deco) && !confirm('이 구절의 책갈피·포스트잇·표시를 모두 지울까요?')) return;
+      if ((e.note || e.deco) && !confirm(tl('이 구절의 책갈피·포스트잇·표시를 모두 지울까요?'))) return;
       delete state.marks[e.k]; delete state.notes[e.k]; delete state.decos[e.k];
       saveMarks(); saveNotes(); saveDecos(); renderMarks(); updateMarkBadges(); applyVerseDeco();
     };
@@ -2248,7 +2264,7 @@ async function copyText(text) {
 async function copyVerse() {
   const v = curVerse();
   if (!v) return;
-  toast((await copyText(verseQuote(v))) ? '📋 구절을 복사했습니다' : '복사하지 못했습니다');
+  toast((await copyText(verseQuote(v))) ? tl('📋 구절을 복사했습니다') : tl('복사하지 못했습니다'));
 }
 
 async function shareVerse() {
@@ -2260,15 +2276,15 @@ async function shareVerse() {
     catch (err) { if (err.name === 'AbortError') return; }
   }
   toast((await copyText(text))
-    ? '이 기기는 바로 보내기가 안 되어 복사해 두었습니다. 문자나 메신저에 붙여 넣으세요'
-    : '보내지 못했습니다', 3000);
+    ? tl('이 기기는 바로 보내기가 안 되어 복사해 두었습니다. 문자나 메신저에 붙여 넣으세요')
+    : tl('보내지 못했습니다'), 3000);
 }
 
 /* ---------- 모아보기 목록: 복사 · 파일로 저장 ---------- */
 
 const COLOR_NAMES = {
-  '#ffe14d': '노랑', '#ff6b6b': '빨강', '#4fc3f7': '파랑', '#69db7c': '초록', '#f783ac': '분홍', '#b197fc': '보라',
-  '#ffe873': '노랑', '#ffb3c7': '분홍', '#b8f0a8': '연두', '#a8d8ff': '하늘', '#ffd19a': '주황',
+  '#ffe14d': tl('노랑'), '#ff6b6b': tl('빨강'), '#4fc3f7': tl('파랑'), '#69db7c': tl('초록'), '#f783ac': tl('분홍'), '#b197fc': tl('보라'),
+  '#ffe873': tl('노랑'), '#ffb3c7': tl('분홍'), '#b8f0a8': tl('연두'), '#a8d8ff': tl('하늘'), '#ffd19a': tl('주황'),
 };
 const lineName = l => (DECO_LINES.find(x => x[0] === l) || [l, l])[1];
 const colorName = c => COLOR_NAMES[c] || c || '';
@@ -2282,14 +2298,14 @@ function decoWords(d) {
   if (!d) return '';
   const w = [];
   if (d.line) w.push(`${lineName(d.line)}(${colorName(d.lineColor)})`);
-  if (d.color) w.push(`색칠(${colorName(d.color)})`);
+  if (d.color) w.push(tl('색칠({0})', [colorName(d.color)]));
   if (d.icon) w.push(d.icon);
   return w.join(' · ');
 }
 
 function marksAsText(list) {
   const name = docTitle();
-  const head = `${name || '한절 리더'} — 책갈피 · 포스트잇 · 표시 (${new Date().toLocaleDateString('ko-KR')})`;
+  const head = tl('{0} — 책갈피 · 포스트잇 · 표시 ({1})', [name || tl('한절 리더'), new Date().toLocaleDateString(locale)]);
   const items = list.map(e => {
     let t = `${e.mark ? '🔖 ' : ''}${e.deco?.icon ? e.deco.icon + ' ' : ''}${e.i + 1}. ${state.verses[e.i].text}`;
     if (e.deco) t += `\n   ✨ ${decoWords(e.deco)}`;
@@ -2304,7 +2320,7 @@ function marksAsCSV(list) {
     v = String(v ?? '');
     return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
   };
-  const rows = [['구절 번호', '구절', '책갈피', '포스트잇', '포스트잇 색', '줄', '줄 색', '색칠', '아이콘', '문서']];
+  const rows = [[tl('구절 번호'), tl('구절'), tl('책갈피'), tl('포스트잇'), tl('포스트잇 색'), tl('줄'), tl('줄 색'), tl('색칠'), tl('아이콘'), tl('문서')]];
   for (const e of list) {
     const d = e.deco || {};
     rows.push([e.i + 1, state.verses[e.i].text, e.mark ? 'O' : '', e.note?.text || '', e.note ? colorName(e.note.color) : '',
@@ -2315,7 +2331,7 @@ function marksAsCSV(list) {
 
 function marksAsHTML(list) {
   const esc = t => String(t).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const title = `${docTitle() || '한절 리더'} — 책갈피 · 포스트잇 · 표시`;
+  const title = tl('{0} — 책갈피 · 포스트잇 · 표시', [docTitle() || tl('한절 리더')]);
   const items = list.map(e => {
     const d = e.deco || {};
     const st = [];
@@ -2326,7 +2342,7 @@ function marksAsHTML(list) {
 ${e.note ? `<div class="note" style="background:${esc(e.note.color)}">📝 ${esc(e.note.text)}</div>` : ''}</li>`;
   }).join('\n');
   return `<!DOCTYPE html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="${isEn ? 'en' : 'ko'}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>${esc(title)}</title>
 <style>
 body{font-family:-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;max-width:46em;margin:2em auto;padding:0 1em;color:#222;line-height:1.7}
@@ -2334,7 +2350,7 @@ h1{font-size:1.3em}.date{color:#888;font-size:.9em}ul{list-style:none;padding:0}
 li{border-bottom:1px solid #ddd;padding:.9em 0;word-break:keep-all}.n{color:#888;font-size:.85em}
 .v{font-size:1.1em}.note{display:inline-block;margin-top:.5em;padding:.4em .7em;border-radius:3px 3px 3px 10px;white-space:pre-wrap;color:#2b2410;box-shadow:0 2px 6px rgba(0,0,0,.15)}
 </style></head><body>
-<h1>${esc(title)}</h1><p class="date">${esc(state.name)} · ${new Date().toLocaleDateString('ko-KR')} · ${list.length}개 · 한절 리더에서 내보냄</p>
+<h1>${esc(title)}</h1><p class="date">${esc(state.name)} · ${new Date().toLocaleDateString(locale)} · ${esc(tl('{0}개 · 한절 리더에서 내보냄', [list.length]))}</p>
 <ul>
 ${items}
 </ul></body></html>
@@ -2353,13 +2369,13 @@ function saveFile(name, text, type) {
 
 function exportMarks(kind) {
   const list = exportEntries();
-  if (!list.length) { toast('저장할 항목이 없습니다'); return; }
-  const base = `${(docTitle() || '한절 리더').replace(/[\\/:*?"<>|]/g, '_')} 모아보기`;
+  if (!list.length) { toast(tl('저장할 항목이 없습니다')); return; }
+  const base = tl('{0} 모아보기', [(docTitle() || tl('한절 리더')).replace(/[\\/:*?"<>|]/g, '_')]);
   if (kind === 'csv') saveFile(base + '.csv', marksAsCSV(list), 'text/csv;charset=utf-8');
   else if (kind === 'html') saveFile(base + '.html', marksAsHTML(list), 'text/html;charset=utf-8');
   else if (kind === 'json') saveFile(base + '.json', marksAsJSON(list), 'application/json');
   else saveFile(base + '.txt', marksAsText(list), 'text/plain;charset=utf-8');
-  toast(`${list.length}개를 파일로 저장했습니다`);
+  toast(tl('{0}개를 파일로 저장했습니다', [list.length]));
 }
 
 function marksAsJSON(list) {
@@ -2375,7 +2391,9 @@ function marksAsJSON(list) {
 
 const NOTE_NAME_TO_COLOR = { 노랑: '#ffe873', 분홍: '#ffb3c7', 연두: '#b8f0a8', 하늘: '#a8d8ff', 주황: '#ffd19a' };
 const DECO_NAME_TO_COLOR = { 노랑: '#ffe14d', 빨강: '#ff6b6b', 파랑: '#4fc3f7', 초록: '#69db7c', 분홍: '#f783ac', 보라: '#b197fc' };
-const lineFromName = n => (DECO_LINES.find(x => x[1] === n) || [null])[0];
+const lineFromName = n => (DECO_LINES_KO.find(x => x[1] === n || enOf(x[1]) === n) || [null])[0];
+// 색 이름은 한국어·영어 모두 알아본다
+const byName = (map, n) => map[n] ?? map[Object.keys(map).find(k => enOf(k) === n)];
 const normText = t => String(t || '').replace(/\s+/g, ' ').trim();
 
 // "#rrggbb" 로. rgb()/rgba() 면 가장 가까운 표시 색
@@ -2397,8 +2415,8 @@ function decoFromWords(words) {
   const d = {};
   for (const w of words.split('·').map(x => x.trim()).filter(Boolean)) {
     const m = w.match(/^(.+?)\((.+)\)$/);
-    if (m && m[1] === '색칠') d.color = DECO_NAME_TO_COLOR[m[2]] || null;
-    else if (m && lineFromName(m[1])) { d.line = lineFromName(m[1]); d.lineColor = DECO_NAME_TO_COLOR[m[2]] || DECO_COLORS[0]; }
+    if (m && (m[1] === '색칠' || m[1] === enOf('색칠'))) d.color = byName(DECO_NAME_TO_COLOR, m[2]) || null;
+    else if (m && lineFromName(m[1])) { d.line = lineFromName(m[1]); d.lineColor = byName(DECO_NAME_TO_COLOR, m[2]) || DECO_COLORS[0]; }
     else if (!/[가-힣A-Za-z0-9]/.test(w)) d.icon = w;
   }
   return d;
@@ -2410,7 +2428,7 @@ function parseMarksFile(name, text) {
   // 백업 .json
   if (ext === 'json' || text.trimStart().startsWith('{')) {
     const data = JSON.parse(text);
-    if (data.app !== 'hanjeol-marks' || !Array.isArray(data.items)) throw new Error('한절 리더 모아보기 백업 파일이 아닙니다');
+    if (data.app !== 'hanjeol-marks' || !Array.isArray(data.items)) throw new Error(tl('한절 리더 모아보기 백업 파일이 아닙니다'));
     return { doc: data.doc, items: data.items };
   }
   // 웹 문서 .html
@@ -2436,20 +2454,20 @@ function parseMarksFile(name, text) {
     return { doc: dom.querySelector('.date')?.textContent.split(' · ')[0], items };
   }
   // 표 .csv
-  if (ext === 'csv' || /^구절 번호,구절,/.test(text)) {
+  if (ext === 'csv' || /^구절 번호,구절,/.test(text) || text.startsWith(enOf('구절 번호') + ',' + enOf('구절') + ',')) {
     const rows = parseCSV(text);
     const h = rows.shift() || [];
-    const col = n => h.indexOf(n);
+    const col = n => (h.indexOf(n) >= 0 ? h.indexOf(n) : h.indexOf(enOf(n)));
     const get = (r, n) => (col(n) >= 0 ? r[col(n)] || '' : '');
     const items = rows.map(r => {
       const deco = {};
       const line = lineFromName(get(r, '줄'));
-      if (line) { deco.line = line; deco.lineColor = DECO_NAME_TO_COLOR[get(r, '줄 색')] || DECO_COLORS[0]; }
-      if (get(r, '색칠')) deco.color = DECO_NAME_TO_COLOR[get(r, '색칠')] || null;
+      if (line) { deco.line = line; deco.lineColor = byName(DECO_NAME_TO_COLOR, get(r, '줄 색')) || DECO_COLORS[0]; }
+      if (get(r, '색칠')) deco.color = byName(DECO_NAME_TO_COLOR, get(r, '색칠')) || null;
       if (get(r, '아이콘')) deco.icon = get(r, '아이콘');
       const nt = get(r, '포스트잇');
       return { num: +get(r, '구절 번호') || 0, text: get(r, '구절'), mark: !!get(r, '책갈피').trim(),
-        note: nt ? { text: nt, color: NOTE_NAME_TO_COLOR[get(r, '포스트잇 색')] || NOTE_COLORS[0] } : null, deco };
+        note: nt ? { text: nt, color: byName(NOTE_NAME_TO_COLOR, get(r, '포스트잇 색')) || NOTE_COLORS[0] } : null, deco };
     });
     return { doc: rows[0] ? get(rows[0], '문서') : '', items };
   }
@@ -2508,25 +2526,25 @@ function importMarks(parsed) {
   }
   saveMarks(); saveNotes(); saveDecos();
   renderMarks(); updateMarkBadges(); applyVerseDeco();
-  if (!ok && miss) toast('이 문서에서 맞는 구절을 하나도 찾지 못했습니다. 다른 문서의 목록인지 확인해 주세요', 4000);
-  else toast(`${ok}개를 불러왔습니다${miss ? ` (${miss}개는 이 문서에서 찾지 못함)` : ''}`, 3500);
+  if (!ok && miss) toast(tl('이 문서에서 맞는 구절을 하나도 찾지 못했습니다. 다른 문서의 목록인지 확인해 주세요'), 4000);
+  else toast(tl('{0}개를 불러왔습니다{1}', [ok, miss ? tl(' ({0}개는 이 문서에서 찾지 못함)', [miss]) : '']), 3500);
 }
 
 async function importMarksFile(file) {
   try {
     const parsed = parseMarksFile(file.name, await file.text());
-    if (!parsed.items.length) { toast('불러올 항목이 없는 파일입니다'); return; }
+    if (!parsed.items.length) { toast(tl('불러올 항목이 없는 파일입니다')); return; }
     importMarks(parsed);
   } catch (err) {
     console.error(err);
-    toast(err.message?.includes('한절') ? err.message : '이 파일을 읽을 수 없습니다', 3000);
+    toast(err.message?.includes(tl('한절')) ? err.message : tl('이 파일을 읽을 수 없습니다'), 3000);
   }
 }
 
 function copyMarksList() {
   const list = exportEntries();
-  if (!list.length) { toast('목록이 비어 있습니다'); return; }
-  copyText(marksAsText(list)).then(ok => toast(ok ? '목록을 복사했습니다' : '복사하지 못했습니다'));
+  if (!list.length) { toast(tl('목록이 비어 있습니다')); return; }
+  copyText(marksAsText(list)).then(ok => toast(ok ? tl('목록을 복사했습니다') : tl('복사하지 못했습니다')));
 }
 
 function bindMarks() {
@@ -2545,7 +2563,7 @@ function bindMarks() {
   $('mShare').onclick = fromMenu(shareVerse);
   for (const c of NOTE_COLORS) {
     const b = document.createElement('button');
-    b.type = 'button'; b.dataset.c = c; b.style.background = c; b.setAttribute('aria-label', '포스트잇 색');
+    b.type = 'button'; b.dataset.c = c; b.style.background = c; b.setAttribute('aria-label', tl('포스트잇 색'));
     b.onclick = () => { noteColor = c; markNoteColor(); };
     $('noteColors').appendChild(b);
   }
@@ -2561,7 +2579,8 @@ function bindMarks() {
 /* ---------- 줄 · 색깔 · 아이콘 표시 ---------- */
 
 const DECO_COLORS = ['#ffe14d', '#ff6b6b', '#4fc3f7', '#69db7c', '#f783ac', '#b197fc'];
-const DECO_LINES = [['solid', '밑줄'], ['wavy', '물결줄'], ['double', '두 줄'], ['dotted', '점선']];
+const DECO_LINES_KO = [['solid', '밑줄'], ['wavy', '물결줄'], ['double', '두 줄'], ['dotted', '점선']];
+const DECO_LINES = DECO_LINES_KO.map(([v, n]) => [v, tl(n)]);
 const DECO_ICONS = ['⭐', '❗', '❓', '❤️', '👍', '💡', '📌', '✅', '🔥', '🙏', '😊', '🤔'];
 const saveDecos = () => store.save('decos:' + state.id, state.decos);
 const hex2rgba = (h, a) => `rgba(${[1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)).join(',')},${a})`;
@@ -2655,7 +2674,7 @@ function bindDeco() {
     $(box).appendChild(b);
     return b;
   };
-  mk('decoLines', null, '없음', v => setDeco({ line: v }), 'none');
+  mk('decoLines', null, tl('없음'), v => setDeco({ line: v }), 'none');
   for (const [st, label] of DECO_LINES) {
     const b = mk('decoLines', st, label, v => setDeco({ line: v }));
     b.style.textDecorationLine = 'underline';
@@ -2666,10 +2685,10 @@ function bindDeco() {
   }
   mk('decoColors', null, '✕', v => setDeco({ color: v }), 'none');
   for (const c of DECO_COLORS) mk('decoColors', c, '', v => setDeco({ color: v })).style.background = hex2rgba(c, .55);
-  mk('decoIcons', null, '없음', v => setDeco({ icon: v }), 'none');
+  mk('decoIcons', null, tl('없음'), v => setDeco({ icon: v }), 'none');
   for (const ic of DECO_ICONS) mk('decoIcons', ic, ic, v => setDeco({ icon: v }));
   $('decoDone').onclick = () => $('decoDialog').close();
-  $('decoClear').onclick = () => { setDeco({ line: null, color: null, icon: null }); toast('표시를 지웠습니다'); };
+  $('decoClear').onclick = () => { setDeco({ line: null, color: null, icon: null }); toast(tl('표시를 지웠습니다')); };
 }
 
 function syncGestureInputs() {
@@ -2692,7 +2711,7 @@ function bindMenu() {
   for (const [bg, fg, name] of SWATCHES) {
     const b = document.createElement('button');
     b.type = 'button'; b.title = name; b.setAttribute('aria-label', name);
-    b.style.background = bg; b.style.color = fg; b.textContent = '가';
+    b.style.background = bg; b.style.color = fg; b.textContent = tl('가');
     b.dataset.bg = bg;
     b.onclick = () => { setCustom({ bgColor: bg, fgColor: fg, bgLight: 0 }); };
     sw.appendChild(b);
@@ -2719,7 +2738,7 @@ function bindMenu() {
     const sel = document.createElement('select');
     sel.id = 'g-' + key;
     for (const [id, [text]] of Object.entries(ACTIONS)) {
-      if (key === 'long' && id === 'draw') { sel.add(new Option('필기 (바로 칠하기)', id)); continue; }
+      if (key === 'long' && id === 'draw') { sel.add(new Option(tl('필기 (바로 칠하기)'), id)); continue; }
       sel.add(new Option(text, id));
     }
     sel.onchange = () => { settings.gestures[key] = sel.value; saveSettings(); };
@@ -2728,7 +2747,7 @@ function bindMenu() {
   }
   $('gestureReset').onclick = () => {
     settings.gestures = { ...DEFAULTS.gestures }; saveSettings(); syncGestureInputs();
-    toast('손가락 동작을 처음 설정으로 되돌렸습니다');
+    toast(tl('손가락 동작을 처음 설정으로 되돌렸습니다'));
   };
   $('sPen').onchange = e => { settings.penDraws = e.target.checked; saveSettings(); };
   $('sRate').oninput = e => { settings.ttsRate = +e.target.value; saveSettings(); updateSpeechBar(); };
@@ -2740,15 +2759,15 @@ function bindMenu() {
   $('sMicAuto').onchange = e => { settings.micAuto = e.target.checked; saveSettings(); };
   $('sMicRecord').onchange = e => { settings.micRecord = e.target.checked; saveSettings(); };
   $('mClearRec').onclick = async () => {
-    if (!confirm('모든 문서의 녹음을 지울까요?')) return;
+    if (!confirm(tl('모든 문서의 녹음을 지울까요?'))) return;
     stopPlayback();
     await store.clearRecordings();
     rec.keys = new Set();
     updateMyVoiceChip();
     if (speech.mode === 'rec') loadRecInfo();
-    $('mClearRec').textContent = '녹음 없음';
+    $('mClearRec').textContent = tl('녹음 없음');
     $('mClearRec').disabled = true;
-    toast('녹음을 모두 지웠습니다');
+    toast(tl('녹음을 모두 지웠습니다'));
   };
   for (const [id, k] of [['sDictKo', 'koWikt'], ['sDictFree', 'freeDict'], ['sDictEn', 'enWikt']]) {
     $(id).onchange = e => { settings.dict[k] = e.target.checked; saveSettings(); };
@@ -2783,7 +2802,7 @@ function openInkFile() {
   const n = Object.values(state.ink || {}).filter(a => a?.length).length;
   const others = allInkDocIds().filter(id => id !== state.id).length;
   const fn = flowInkCount();
-  $('inkSummary').textContent = `이 문서: 필기한 구절 ${n}개` + (fn ? ` · 화면가득 보기 필기 문단 ${fn}개` : '') + (flowInkCount(state.origInk) ? ` · 원본 보기 필기 ${flowInkCount(state.origInk)}곳` : '') + (others ? ` · 다른 문서 ${others}개에도 필기가 있습니다` : '');
+  $('inkSummary').textContent = tl('이 문서: 필기한 구절 {0}개', [n]) + (fn ? tl(' · 화면가득 보기 필기 문단 {0}개', [fn]) : '') + (flowInkCount(state.origInk) ? tl(' · 원본 보기 필기 {0}곳', [flowInkCount(state.origInk)]) : '') + (others ? tl(' · 다른 문서 {0}개에도 필기가 있습니다', [others]) : '');
   $('inkDialog').showModal();
 }
 
@@ -2812,27 +2831,27 @@ function inkDocEntry() {
 }
 
 function inkFileName(base) {
-  return `${base.replace(/[\\/:*?"<>|]/g, '_')} 필기.json`;
+  return tl('{0} 필기.json', [base.replace(/[\\/:*?"<>|]/g, '_')]);
 }
 
 function flowInkCount(fi = state.flowInk) { return Object.values(fi || {}).filter(a => a?.length).length; }
 
 function exportInkDoc() {
   const n = Object.values(state.ink).filter(a => a?.length).length + flowInkCount() + flowInkCount(state.origInk);
-  if (!n) { toast('이 문서에는 아직 필기가 없습니다'); return; }
+  if (!n) { toast(tl('이 문서에는 아직 필기가 없습니다')); return; }
   const data = { app: 'hanjeol-reader', type: 'ink', version: 2, time: new Date().toISOString(), docs: [inkDocEntry()] };
-  saveFile(inkFileName(docTitle() || '문서'), JSON.stringify(data), 'application/json');
-  toast(`필기한 구절 ${n}개를 파일로 저장했습니다`);
+  saveFile(inkFileName(docTitle() || tl('문서')), JSON.stringify(data), 'application/json');
+  toast(tl('필기한 구절 {0}개를 파일로 저장했습니다', [n]));
 }
 
 async function exportInkAll() {
   const recent = await store.listRecent().catch(() => []);
   const names = Object.fromEntries(recent.map(r => [r.id, r.name]));
   const docs = allInkDocIds().map(id => (id === state.id ? inkDocEntry() : { id, name: names[id] || '', ink: store.load('ink:' + id, {}), flow: store.load('flowInk:' + id, undefined), orig: store.load('origInk:' + id, undefined) }));
-  if (!docs.length) { toast('저장할 필기가 없습니다'); return; }
+  if (!docs.length) { toast(tl('저장할 필기가 없습니다')); return; }
   const data = { app: 'hanjeol-reader', type: 'ink', version: 2, time: new Date().toISOString(), docs };
-  saveFile(inkFileName(`모든 문서 ${new Date().toISOString().slice(0, 10)}`), JSON.stringify(data), 'application/json');
-  toast(`문서 ${docs.length}개의 필기를 파일로 저장했습니다`);
+  saveFile(inkFileName(tl('모든 문서 {0}', [new Date().toISOString().slice(0, 10)])), JSON.stringify(data), 'application/json');
+  toast(tl('문서 {0}개의 필기를 파일로 저장했습니다', [docs.length]));
 }
 
 // 같은 획이 두 번 들어가지 않게 합친다
@@ -2864,10 +2883,10 @@ function placeInkInCurrent(doc) {
 
 async function importInkFile(file) {
   let data;
-  try { data = JSON.parse(await file.text()); } catch { toast('한절 리더 필기 파일이 아닙니다'); return; }
-  if (data?.app !== 'hanjeol-reader' || (data.type && data.type !== 'ink')) { toast('한절 리더 필기 파일이 아닙니다'); return; }
+  try { data = JSON.parse(await file.text()); } catch { toast(tl('한절 리더 필기 파일이 아닙니다')); return; }
+  if (data?.app !== 'hanjeol-reader' || (data.type && data.type !== 'ink')) { toast(tl('한절 리더 필기 파일이 아닙니다')); return; }
   const docs = Array.isArray(data.docs) ? data.docs : (data.ink && typeof data.ink === 'object' ? [{ id: data.id, name: data.name, ink: data.ink }] : []);
-  if (!docs.length) { toast('필기가 들어 있지 않은 파일입니다'); return; }
+  if (!docs.length) { toast(tl('필기가 들어 있지 않은 파일입니다')); return; }
   // 지금 문서에 붙일 것: 같은 문서(id)가 있으면 그것, 파일에 문서가 하나뿐이면 그것
   const mine = docs.find(d => d.id === state.id) || (docs.length === 1 ? docs[0] : null);
   let msg = [];
@@ -2888,7 +2907,7 @@ async function importInkFile(file) {
       persistOrigInk();
       r.placed += flowInkCount(mine.orig);
     }
-    msg.push(`이 문서에 필기한 구절 ${r.placed}개를 붙였습니다` + (r.missed ? ` (${r.missed}개는 맞는 구절을 찾지 못함)` : ''));
+    msg.push(tl('이 문서에 필기한 구절 {0}개를 붙였습니다', [r.placed]) + (r.missed ? tl(' ({0}개는 맞는 구절을 찾지 못함)', [r.missed]) : ''));
   }
   // 나머지 문서는 그 문서를 열면 보이도록 저장만
   let others = 0;
@@ -2902,10 +2921,10 @@ async function importInkFile(file) {
     }
     others++;
   }
-  if (others) msg.push(`다른 문서 ${others}개의 필기도 받아 두었습니다 (그 문서를 열면 보입니다)`);
+  if (others) msg.push(tl('다른 문서 {0}개의 필기도 받아 두었습니다 (그 문서를 열면 보입니다)', [others]));
   showVerse(state.idx);
   openInkFile();
-  toast(msg.join(' · ') || '붙일 필기가 없습니다', 4000);
+  toast(msg.join(' · ') || tl('붙일 필기가 없습니다'), 4000);
 }
 
 function bindInkFile() {
@@ -2915,11 +2934,11 @@ function bindInkFile() {
   $('inkImport').onclick = () => $('inkInput').click();
   $('inkInput').onchange = e => { const f = e.target.files[0]; e.target.value = ''; if (f) importInkFile(f); };
   $('mClearInk').onclick = () => {
-    if (!confirm('이 문서의 필기를 모두 지울까요?')) return;
+    if (!confirm(tl('이 문서의 필기를 모두 지울까요?'))) return;
     state.ink = {}; store.remove('ink:' + state.id); ink.strokes = []; ink.redraw();
     state.flowInk = {}; flowInk.data = state.flowInk; store.remove('flowInk:' + state.id); if (state.flow) flowInk.redraw();
     state.origInk = {}; origInk.data = state.origInk; store.remove('origInk:' + state.id); if (state.screen === 'original') origInk.redraw();
-    $('inkDialog').close(); toast('필기를 지웠습니다');
+    $('inkDialog').close(); toast(tl('필기를 지웠습니다'));
   };
 }
 
@@ -2935,7 +2954,7 @@ async function openRecFile() {
   const [mine, all] = await Promise.all([store.allRecordings(state.id).catch(() => []), store.allRecordings().catch(() => [])]);
   const others = new Set(all.filter(r => r.docId !== state.id).map(r => r.docId)).size;
   const bytes = all.reduce((n, r) => n + (r.blob?.size || 0), 0);
-  $('recSummary').textContent = `이 문서: 녹음한 구절 ${mine.length}개` + (others ? ` · 다른 문서 ${others}개에도 녹음이 있습니다` : '') + (all.length ? ` (모두 ${fmtSize(bytes)})` : '');
+  $('recSummary').textContent = tl('이 문서: 녹음한 구절 {0}개', [mine.length]) + (others ? tl(' · 다른 문서 {0}개에도 녹음이 있습니다', [others]) : '') + (all.length ? tl(' (모두 {0})', [fmtSize(bytes)]) : '');
   $('recExportDoc').disabled = !mine.length;
   $('recExportAll').disabled = !all.length;
   if (!$('recDialog').open) $('recDialog').showModal();
@@ -2943,15 +2962,15 @@ async function openRecFile() {
 
 async function exportRecordings(onlyThis) {
   const recs = await store.allRecordings(onlyThis ? state.id : undefined).catch(() => []);
-  if (!recs.length) { toast('저장할 녹음이 없습니다'); return; }
-  toast('녹음을 묶는 중…', 10000);
+  if (!recs.length) { toast(tl('저장할 녹음이 없습니다')); return; }
+  toast(tl('녹음을 묶는 중…'), 10000);
   const JSZip = await loadJSZip();
   const zip = new JSZip();
   const docs = new Map();
   const used = new Set();
   for (const r of recs.sort((a, b) => (a.idx ?? 0) - (b.idx ?? 0))) {
     if (!docs.has(r.docId)) {
-      let folder = safeName((r.doc || '문서').replace(/\.[^.]+$/, ''), 60) || '문서';
+      let folder = safeName((r.doc || tl('문서')).replace(/\.[^.]+$/, ''), 60) || tl('문서');
       while (used.has(folder)) folder += '_';
       used.add(folder);
       docs.set(r.docId, { id: r.docId, name: r.doc || '', folder, items: [] });
@@ -2972,9 +2991,9 @@ async function exportRecordings(onlyThis) {
     docs: [...docs.values()].map(({ folder, ...d }) => d) };
   zip.file(REC_MANIFEST, JSON.stringify(manifest, null, 1));
   const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' });
-  const base = onlyThis ? (docTitle() || '문서') : `모든 문서 ${new Date().toISOString().slice(0, 10)}`;
-  saveFile(`${safeName(base, 60)} 녹음.zip`, blob, 'application/zip');
-  toast(`녹음 ${recs.length}개를 묶음 파일로 저장했습니다 (${fmtSize(blob.size)})`, 3000);
+  const base = onlyThis ? (docTitle() || tl('문서')) : tl('모든 문서 {0}', [new Date().toISOString().slice(0, 10)]);
+  saveFile(tl('{0} 녹음.zip', [safeName(base, 60)]), blob, 'application/zip');
+  toast(tl('녹음 {0}개를 묶음 파일로 저장했습니다 ({1})', [recs.length, fmtSize(blob.size)]), 3000);
 }
 
 async function importRecordings(file) {
@@ -2984,8 +3003,8 @@ async function importRecordings(file) {
     zip = await JSZip.loadAsync(file);
     manifest = JSON.parse(await zip.file(REC_MANIFEST).async('string'));
     if (manifest.app !== 'hanjeol-reader' || manifest.type !== 'recordings') throw 0;
-  } catch { toast('한절 리더 녹음 묶음 파일이 아닙니다', 3000); return; }
-  toast('녹음을 불러오는 중…', 10000);
+  } catch { toast(tl('한절 리더 녹음 묶음 파일이 아닙니다'), 3000); return; }
+  toast(tl('녹음을 불러오는 중…'), 10000);
   stopPlayback();
   const docs = manifest.docs || [];
   const mine = docs.find(d => d.id === state.id) || (docs.length === 1 && state.doc ? docs[0] : null);
@@ -3020,9 +3039,9 @@ async function importRecordings(file) {
   if (speech.mode === 'rec') loadRecInfo();
   openRecFile();
   const msg = [];
-  if (mine) msg.push(`이 문서에 녹음 ${placed}개를 넣었습니다` + (missed ? ` (${missed}개는 맞는 구절을 찾지 못함)` : ''));
-  if (others) msg.push(`다른 문서 ${otherDocs}개의 녹음 ${others}개도 받아 두었습니다`);
-  toast(msg.join(' · ') || '넣을 녹음이 없습니다', 4500);
+  if (mine) msg.push(tl('이 문서에 녹음 {0}개를 넣었습니다', [placed]) + (missed ? tl(' ({0}개는 맞는 구절을 찾지 못함)', [missed]) : ''));
+  if (others) msg.push(tl('다른 문서 {0}개의 녹음 {1}개도 받아 두었습니다', [otherDocs, others]));
+  toast(msg.join(' · ') || tl('넣을 녹음이 없습니다'), 4500);
 }
 
 // 다른 앱으로 녹음한 소리 파일을 지금 구절에
@@ -3030,7 +3049,7 @@ async function importOneRecording(file) {
   const v = state.verses[state.idx];
   if (!v || !state.doc) return;
   const key = verseKey(v);
-  if (rec.keys.has(key) && !confirm('이 구절에 있는 녹음을 이 파일로 바꿀까요?')) return;
+  if (rec.keys.has(key) && !confirm(tl('이 구절에 있는 녹음을 이 파일로 바꿀까요?'))) return;
   const mime = file.type || ({ m4a: 'audio/mp4', mp3: 'audio/mpeg', ogg: 'audio/ogg', wav: 'audio/wav', aac: 'audio/aac' }[file.name.split('.').pop().toLowerCase()] || 'audio/webm');
   const blob = new Blob([await file.arrayBuffer()], { type: mime });
   const duration = await new Promise(res => {
@@ -3042,14 +3061,14 @@ async function importOneRecording(file) {
     setTimeout(() => done(0), 3000);
     a.src = url;
   });
-  if (duration < 0) { toast('이 기기에서 재생할 수 없는 소리 파일입니다', 3000); return; }
+  if (duration < 0) { toast(tl('이 기기에서 재생할 수 없는 소리 파일입니다'), 3000); return; }
   stopPlayback();
   await store.putRecording({ docId: state.id, key, doc: state.name, text: v.text, idx: state.idx, blob, mime, duration });
   rec.keys.add(key);
   updateMyVoiceChip();
   if (speech.mode === 'rec') loadRecInfo();
   openRecFile();
-  toast(`구절 ${state.idx + 1}에 녹음을 넣었습니다`);
+  toast(tl('구절 {0}에 녹음을 넣었습니다', [state.idx + 1]));
 }
 
 function bindRecFile() {
@@ -3156,7 +3175,7 @@ function setFlowScale(s) {
   $('flowText').style.fontSize = flowFontPx() + 'px';
   flowInk.em = flowFontPx();
   if (keep != null) flowSpan(keep)?.scrollIntoView({ block: 'start' });
-  toast(`글자 ${Math.round(settings.flowScale * 100)}%`, 900);
+  toast(tl('글자 {0}%', [Math.round(settings.flowScale * 100)]), 900);
 }
 
 function setFlow(on) {
@@ -3283,7 +3302,7 @@ function goHome() {
   show('home');
   setDrawMode(false);
   showFnBar(false);
-  document.title = '한절 리더';
+  document.title = tl('한절 리더');
   renderRecent();
 }
 
@@ -3292,7 +3311,7 @@ function exitDocument() {
   if (speech.mode) stopSpeech();
   closeDict();
   goHome();
-  toast('읽던 곳을 기억해 두었습니다');
+  toast(tl('읽던 곳을 기억해 두었습니다'));
 }
 
 async function renderRecent() {
@@ -3305,7 +3324,7 @@ async function renderRecent() {
     const open = document.createElement('button');
     open.className = 'open';
     const pos = store.load('pos:' + r.id, null);
-    open.innerHTML = `<span></span><small>${new Date(r.time).toLocaleDateString('ko-KR')}${pos ? ' · 읽던 곳부터' : ''}</small>`;
+    open.innerHTML = `<span></span><small>${new Date(r.time).toLocaleDateString(locale)}${pos ? tl(' · 읽던 곳부터') : ''}</small>`;
     open.firstChild.textContent = r.name;
     open.onclick = async () => {
       const rec = await store.getRecent(r.id);
@@ -3316,7 +3335,7 @@ async function renderRecent() {
     const del = document.createElement('button');
     del.className = 'del';
     del.textContent = '✕';
-    del.title = '목록에서 빼기';
+    del.title = tl('목록에서 빼기');
     del.onclick = async () => { await store.removeRecent(r.id); renderRecent(); };
     li.append(open, del);
     ul.appendChild(li);
@@ -3325,7 +3344,41 @@ async function renderRecent() {
 
 /* ================= 연결 ================= */
 
+/* ---------- 언어 · 도움말 ---------- */
+
+function setLang(v) {
+  if ((settings.lang || 'auto') === v) return;
+  const before = resolveLang();
+  settings.lang = v;
+  saveSettings();
+  if (resolveLang(v) !== before) location.reload();   // 화면 글을 처음부터 다시 그린다
+}
+
+function openHelp(section) {
+  const f = $('helpFrame');
+  const want = `help.html?lang=${isEn ? 'en' : 'ko'}&embed=1${section ? '#' + section : ''}`;
+  if (f.getAttribute('src') !== want) f.setAttribute('src', want);
+  if ($('menu').open) $('menu').close();
+  $('helpDialog').showModal();
+  syncBackGuard();
+}
+
+function bindLangHelp() {
+  const cur = settings.lang || 'auto';
+  for (const b of document.querySelectorAll('[data-setlang]')) {
+    b.classList.toggle('on', b.dataset.setlang === (cur === 'auto' ? resolveLang() : cur));
+    b.onclick = () => setLang(b.dataset.setlang);
+  }
+  $('sLang').value = cur;
+  $('sLang').onchange = e => setLang(e.target.value);
+  $('helpBtn').onclick = () => openHelp();
+  $('mHelp').onclick = () => openHelp();
+  $('helpClose').onclick = () => $('helpDialog').close();
+  $('helpDialog').addEventListener('close', () => { if (history.state?.hanjeol && state.screen === 'home') syncBackGuard(); });
+}
+
 function init() {
+  translateDOM();
   syncBackGuard();
   applySettings();
   loadPhoto();
@@ -3335,6 +3388,7 @@ function init() {
   bindMarks();
   bindInkFile();
   bindRecFile();
+  bindLangHelp();
 
   $('openBtn').onclick = () => $('fileInput').click();
   $('sampleBtn').onclick = openSample;
@@ -3396,8 +3450,8 @@ function init() {
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
   const today = () => new Date().toISOString().slice(0, 10);
-  $('wbExportCsv').onclick = () => { $('wbMenu').hidden = true; download(`단어장-${today()}.csv`, wb.toCSV(), 'text/csv'); };
-  $('wbExportJson').onclick = () => { $('wbMenu').hidden = true; download(`단어장-백업-${today()}.json`, wb.toJSON(), 'application/json'); };
+  $('wbExportCsv').onclick = () => { $('wbMenu').hidden = true; download(tl('단어장-{0}.csv', [today()]), wb.toCSV(), 'text/csv'); };
+  $('wbExportJson').onclick = () => { $('wbMenu').hidden = true; download(tl('단어장-백업-{0}.json', [today()]), wb.toJSON(), 'application/json'); };
   $('wbImport').onclick = () => { $('wbMenu').hidden = true; $('wbInput').click(); };
   $('wbInput').onchange = async e => {
     const f = e.target.files[0];
@@ -3406,20 +3460,20 @@ function init() {
     try {
       const r = wb.importFile(f.name, await f.text());
       const extra = [];
-      if (r.updated) extra.push(`비어 있던 뜻 ${r.updated}개 채움`);
-      if (r.skipped) extra.push(`이미 있는 ${r.skipped}개는 건너뜀`);
+      if (r.updated) extra.push(tl('비어 있던 뜻 {0}개 채움', [r.updated]));
+      if (r.skipped) extra.push(tl('이미 있는 {0}개는 건너뜀', [r.skipped]));
       const tail = extra.length ? ` (${extra.join(', ')})` : '';
-      toast(r.added ? `낱말 ${r.added}개를 불러왔습니다${tail}`
-        : r.updated ? `새 낱말은 없고, ${extra.join(', ')}`
-        : `새로 넣을 낱말이 없습니다 (이미 있는 낱말 ${r.skipped}개)`, 3500);
+      toast(r.added ? tl('낱말 {0}개를 불러왔습니다{1}', [r.added, tail])
+        : r.updated ? tl('새 낱말은 없고, {0}', [extra.join(', ')])
+        : tl('새로 넣을 낱말이 없습니다 (이미 있는 낱말 {0}개)', [r.skipped]), 3500);
       renderWordbook();
-    } catch (err) { console.error(err); toast(err.message || '단어장 파일이 아닙니다', 3000); }
+    } catch (err) { console.error(err); toast(err.message || tl('단어장 파일이 아닙니다'), 3000); }
   };
   $('wbClearMastered').onclick = () => {
     $('wbMenu').hidden = true;
     const n = wb.all().filter(w => w.mastered).length;
-    if (!n) { toast('외운 낱말이 없습니다'); return; }
-    if (confirm(`외운 낱말 ${n}개를 지울까요?`)) { wb.replaceAll(wb.all().filter(w => !w.mastered)); renderWordbook(); }
+    if (!n) { toast(tl('외운 낱말이 없습니다')); return; }
+    if (confirm(tl('외운 낱말 {0}개를 지울까요?', [n]))) { wb.replaceAll(wb.all().filter(w => !w.mastered)); renderWordbook(); }
   };
   $('rvCard').onclick = () => { if (!rvShown) revealCard(); };
   $('rvYes').onclick = () => gradeCard(true);

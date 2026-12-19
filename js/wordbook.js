@@ -2,6 +2,7 @@
 // 낱말: { id, word, base, lang, meaning, sentence, doc, docId, key, added,
 //         box, due, mastered, reviews }
 
+import { tl } from './i18n.js';
 import * as store from './storage.js';
 import { parseCSV, guessDelimiter } from './csv.js';
 import { wordLang } from './dict.js';
@@ -111,7 +112,7 @@ const csvCell = s => /[",\n]/.test(s) ? `"${String(s).replace(/"/g, '""')}"` : S
 
 // Anki 등 낱말 카드 앱에서 가져올 수 있는 CSV (낱말, 뜻, 예문, 문서)
 export function toCSV(list = words) {
-  const rows = [['낱말', '기본형', '뜻', '예문', '문서', '저장한 날']];
+  const rows = [[tl('낱말'), tl('기본형'), tl('뜻'), tl('예문'), tl('문서'), tl('저장한 날')]];
   for (const w of list) {
     rows.push([w.word, w.base, w.meaning, w.sentence, w.doc, new Date(w.added).toISOString().slice(0, 10)]);
   }
@@ -124,7 +125,7 @@ export function toJSON() {
 
 export function importJSON(text) {
   const data = JSON.parse(text);
-  if (data.app !== 'hanjeol-reader' || data.type !== 'wordbook' || !Array.isArray(data.words)) throw new Error('단어장 파일이 아닙니다');
+  if (data.app !== 'hanjeol-reader' || data.type !== 'wordbook' || !Array.isArray(data.words)) throw new Error(tl('단어장 파일이 아닙니다'));
   let added = 0;
   for (const w of data.words) {
     if (!w.word || !w.lang) continue;
@@ -141,11 +142,11 @@ export function importJSON(text) {
 
 const HEADS = {
   word: ['낱말', '단어', '어휘', 'word', 'term', 'front', 'vocabulary', 'expression'],
-  base: ['기본형', '원형', 'base', 'lemma'],
+  base: ['기본형', '원형', 'base', 'lemma', 'base form'],
   meaning: ['뜻', '의미', '풀이', 'meaning', 'definition', 'back', 'translation', '해석'],
   sentence: ['예문', '문장', 'example', 'sentence', 'context'],
   doc: ['문서', '출처', 'source', 'doc', 'document'],
-  added: ['저장한 날', '날짜', 'date', 'added'],
+  added: ['저장한 날', '날짜', 'date', 'added', 'saved'],
 };
 
 function headIndex(header) {
@@ -186,7 +187,7 @@ export function importFile(name, text) {
   // 백업 .json
   if (ext === 'json' || text.trimStart().startsWith('{')) {
     const data = JSON.parse(text);
-    if (data.app !== 'hanjeol-reader' || data.type !== 'wordbook' || !Array.isArray(data.words)) throw new Error('한절 리더 단어장 백업 파일이 아닙니다');
+    if (data.app !== 'hanjeol-reader' || data.type !== 'wordbook' || !Array.isArray(data.words)) throw new Error(tl('한절 리더 단어장 백업 파일이 아닙니다'));
     for (const w of data.words) {
       if (!w.word || !w.lang) continue;
       const exist = findAny(w.word, w.base, w.lang);
