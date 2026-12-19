@@ -5,6 +5,7 @@ import * as store from './storage.js';
 import { lookup, cleanWord, wordLang, externalLinks } from './dict.js';
 import * as wb from './wordbook.js';
 import { parseCSV } from './csv.js';
+import { exportOriginalPdf } from './pdfexport.js';
 import * as sp from './speech.js';
 import { VerseRecorder, recSupported, fmtTime, fileExt } from './recorder.js';
 
@@ -1857,6 +1858,26 @@ function visibleOrigAnchors() {
   return out;
 }
 
+// 원본 + 원본 보기 필기 → PDF 파일
+async function exportOrigPdf() {
+  if (!state.doc) return;
+  if (state.drawMode) setDrawMode(false);
+  if (state.screen !== 'original') { $('inkDialog').open && $('inkDialog').close(); await openOriginal(); }
+  const n = flowInkCount(state.origInk);
+  busy(true, 'PDF 만드는 중…');
+  try {
+    const blob = await exportOriginalPdf({
+      doc: state.doc, origInk: state.origInk, contentEl: $('origContent'), title: docTitle() || '한절 리더',
+      progress: t => busy(true, t),
+    });
+    saveFile(`${(docTitle() || '문서').replace(/[\\/:*?"<>|]/g, '_')} 필기.pdf`, blob, 'application/pdf');
+    toast(n ? `필기 ${n}곳을 넣은 PDF를 저장했습니다` : '필기 없이 원본만 PDF로 저장했습니다 (원본 보기에서 그린 필기가 들어갑니다)', 3500);
+  } catch (e) {
+    console.error(e);
+    toast(e?.message?.includes('도구') ? e.message : 'PDF를 만들지 못했습니다', 3500);
+  } finally { busy(false); }
+}
+
 function persistOrigInk() {
   state.origInk = origInk.data;
   if (Object.keys(state.origInk).length) store.save('origInk:' + state.id, state.origInk);
@@ -1864,6 +1885,8 @@ function persistOrigInk() {
 }
 
 // 필기 모드이거나 펜이면 바로, 손가락은 길게 누르면(길게 누르기 = 필기일 때) 그리기
+$('origPdf').onclick = exportOrigPdf;
+$('inkExportPdf').onclick = exportOrigPdf;
 const origDraw = bindAnchoredDraw($('origScroll'), origInk, persistOrigInk, origEm);
 let origRaf = 0;
 $('origScroll').addEventListener('scroll', () => {

@@ -471,3 +471,4 @@ body:has(#fnbar:not([hidden])) #flowExit { display: none; }
 /* 화면가득 보기에서는 글 위에 떠 있으므로 판을 깔아 겹쳐도 읽히게 */
 body.flow-on #count { background: rgba(30,30,34,.85); color: #cfcbc3; padding: 3px 9px; border-radius: 999px; opacity: .95; bottom: calc(22px + var(--safe-b)); }
 body.flow-on #menuBtn { background: rgba(30,30,34,.85); color: #ece8df; border-color: #3a3a40; opacity: .9; }
+#origPdf { white-space: nowrap; }

@@ -171,6 +171,7 @@
         <button id="origOut" aria-label="축소">−</button>
         <button id="origIn" aria-label="확대">+</button>
       </span>
+      <button id="origPdf" title="원본에 필기한 것을 함께 PDF 로 저장" aria-label="필기와 함께 PDF로 저장">⤓ PDF</button>
       <button id="origExit" class="exit" title="이 문서 닫고 처음 화면으로">⏏ 나가기</button>
     </header>
     <div id="origWrap">
@@ -218,6 +219,10 @@
         <span>💾 저장</span>
         <button type="button" id="inkExportDoc">이 문서 필기</button>
         <button type="button" id="inkExportAll">모든 문서 필기 한꺼번에</button>
+      </div>
+      <div class="row marks-export">
+        <span>📄 PDF</span>
+        <button type="button" id="inkExportPdf">원본 + 원본 보기 필기를 PDF로</button>
       </div>
       <div class="row marks-export">
         <span>📂 불러오기</span>
@@ -447,7 +452,7 @@
       <div class="row">
         <button type="button" id="mInkFile">🖍 필기 파일 (내보내기 · 불러오기)</button>
       </div>
-      <p class="ver">한절 리더 v0.14.0</p>
+      <p class="ver">한절 리더 v0.15.0</p>
     </form>
   </dialog>
 
