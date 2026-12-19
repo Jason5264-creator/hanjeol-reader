@@ -136,6 +136,18 @@ body[data-font="serif"] #origContent.text { font-family: var(--serif); }
 .page .hl, .page .mk { position: absolute; pointer-events: none; border-radius: 2px; }
 .page .hl { background: rgba(255, 200, 0, .35); outline: 2px solid rgba(230, 160, 0, .85); }
 .page .mk { opacity: .35; }
+/* 원본 화면의 책갈피·포스트잇 */
+#origContent .obm { cursor: pointer; font-size: .9em; margin-right: .15em; }
+#origContent .onote {
+  cursor: pointer; display: inline-block; vertical-align: middle; max-width: min(16em, 80%); max-height: 5.6em; overflow: hidden;
+  margin: .1em .35em; padding: .3em .55em; border-radius: 2px 2px 2px 9px; color: #2b2410;
+  font-size: .72em; line-height: 1.4; white-space: pre-wrap; word-break: keep-all; text-indent: 0;
+  box-shadow: 0 3px 8px rgba(0,0,0,.4); transform: rotate(-1.2deg);
+}
+#origContent .onote::before { content: "📝 "; }
+#origContent .page .obm, #origContent .page .onote { position: absolute; z-index: 2; }
+#origContent .page .obm { font-size: 20px; line-height: 1; filter: drop-shadow(0 1px 2px rgba(0,0,0,.5)); }
+#origContent .page .onote { right: 2px; max-width: 34%; font-size: 11px; padding: 2px 7px; white-space: nowrap; text-overflow: ellipsis; opacity: .9; transform: none; }
 body.dim-pdf .page canvas { filter: invert(.92) hue-rotate(180deg); }
 
 /* ---------- 메뉴 ---------- */

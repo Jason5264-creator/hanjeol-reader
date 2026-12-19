@@ -1585,6 +1585,41 @@ function drawPdfMarks(pg) {
     if (c) add(v, 'mk', c);
   });
   if (cur) add(cur, 'hl');
+  // 책갈피는 그 구절 왼쪽 여백에, 포스트잇은 그 높이의 오른쪽 가장자리에
+  for (const e of markEntries()) {
+    const v = state.verses[e.i];
+    const para = doc.paragraphs[v.p];
+    if (para.page !== pg.pn) continue;
+    const r = pdfRangeRects(doc, para, v.s, v.e, pg.vp, pg.Util)[0];
+    if (!r) continue;
+    if (e.mark) {
+      const b = originalBadge(e, 'bm');
+      Object.assign(b.style, { left: Math.max(0, r.x - 22) + 'px', top: (r.y + r.h / 2 - 12) + 'px' });
+      pg.overlay.appendChild(b);
+    }
+    if (e.note) {
+      const n = originalBadge(e, 'note');
+      n.style.top = Math.max(0, r.y + r.h / 2 - 9) + 'px';
+      pg.overlay.appendChild(n);
+    }
+  }
+}
+
+// 원본 화면의 책갈피 표시·포스트잇 쪽지. 누르면 그 구절로 가서 읽기
+function originalBadge(e, kind) {
+  const el = document.createElement('span');
+  el.dataset.goto = e.i;
+  if (kind === 'bm') {
+    el.className = 'obm';
+    el.textContent = '🔖';
+    el.title = `${e.i + 1}번째 구절 책갈피`;
+  } else {
+    el.className = 'onote';
+    el.textContent = e.note.text;
+    el.style.background = e.note.color;
+    el.title = '포스트잇 — 누르면 이 구절로';
+  }
+  return el;
 }
 
 function refreshOriginalMarks() {
@@ -1599,6 +1634,13 @@ function refreshOriginalMarks() {
     sp.classList.toggle('marked', !!c);
     if (c) sp.style.setProperty('--mk', c + '66');
   });
+  document.querySelectorAll('#origContent .obm, #origContent .onote').forEach(el => el.remove());
+  for (const e of markEntries()) {
+    const sp = document.querySelector(`#origContent .s[data-i="${e.i}"]`);
+    if (!sp) continue;
+    if (e.mark) sp.before(originalBadge(e, 'bm'));
+    if (e.note) sp.after(originalBadge(e, 'note'));
+  }
 }
 
 function scrollOriginalToCurrent() {
@@ -1639,6 +1681,8 @@ function setOrigZoom(z) {
 }
 
 $('origContent').addEventListener('click', e => {
+  const badge = e.target.closest('[data-goto]');
+  if (badge) { state.idx = +badge.dataset.goto; goReaderFromOriginal(); return; }
   if (state.doc.kind === 'pdf') {
     const pgEl = e.target.closest('.page');
     if (!pgEl) return;
