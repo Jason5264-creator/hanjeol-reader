@@ -26,19 +26,30 @@ export async function docId(file) {
 
 /* ---------- IndexedDB: 최근 문서 ---------- */
 
+let dbPromise = null;
 function db() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open('hanjeol-reader', 1);
-    req.onupgradeneeded = () => req.result.createObjectStore('files', { keyPath: 'id' });
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
+  if (!dbPromise) {
+    dbPromise = new Promise((resolve, reject) => {
+      const req = indexedDB.open('hanjeol-reader', 2);
+      req.onupgradeneeded = () => {
+        const d = req.result;
+        if (!d.objectStoreNames.contains('files')) d.createObjectStore('files', { keyPath: 'id' });
+        if (!d.objectStoreNames.contains('recordings')) {
+          const st = d.createObjectStore('recordings', { keyPath: 'id' });
+          st.createIndex('docId', 'docId');
+        }
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => { dbPromise = null; reject(req.error); };
+    });
+  }
+  return dbPromise;
 }
 
-function tx(mode, fn) {
+function tx(mode, fn, storeName = 'files') {
   return db().then(d => new Promise((resolve, reject) => {
-    const t = d.transaction('files', mode);
-    const store = t.objectStore('files');
+    const t = d.transaction(storeName, mode);
+    const store = t.objectStore(storeName);
     const r = fn(store);
     t.oncomplete = () => resolve(r && 'result' in r ? r.result : undefined);
     t.onerror = () => reject(t.error);
@@ -68,4 +79,40 @@ export async function getRecent(id) {
 
 export async function removeRecent(id) {
   await tx('readwrite', s => s.delete(id));
+}
+
+/* ---------- IndexedDB: 내 목소리 녹음 ---------- */
+// { id: "문서id|구절키", docId, key, doc, text, blob, mime, duration, time }
+
+export const recId = (docId, key) => `${docId}|${key}`;
+
+export function saveRecording(rec) {
+  return tx('readwrite', s => s.put({ ...rec, id: recId(rec.docId, rec.key), time: Date.now() }), 'recordings');
+}
+
+export function getRecording(docId, key) {
+  return tx('readonly', s => s.get(recId(docId, key)), 'recordings');
+}
+
+export function removeRecording(docId, key) {
+  return tx('readwrite', s => s.delete(recId(docId, key)), 'recordings');
+}
+
+// 이 문서에서 녹음이 있는 구절 키들
+export async function recordingKeys(docId) {
+  try {
+    const keys = await tx('readonly', s => s.index('docId').getAllKeys(docId), 'recordings');
+    return new Set((keys || []).map(k => k.slice(k.indexOf('|') + 1)));
+  } catch { return new Set(); }
+}
+
+export async function recordingStats() {
+  try {
+    const all = await tx('readonly', s => s.getAll(), 'recordings');
+    return { count: all.length, bytes: all.reduce((n, r) => n + (r.blob?.size || 0), 0) };
+  } catch { return { count: 0, bytes: 0 }; }
+}
+
+export function clearRecordings() {
+  return tx('readwrite', s => s.clear(), 'recordings');
 }

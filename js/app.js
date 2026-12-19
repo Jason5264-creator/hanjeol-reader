@@ -5,6 +5,7 @@ import * as store from './storage.js';
 import { lookup, cleanWord, wordLang, externalLinks } from './dict.js';
 import * as wb from './wordbook.js';
 import * as sp from './speech.js';
+import { VerseRecorder, recSupported, fmtTime, fileExt } from './recorder.js';
 
 const $ = id => document.getElementById(id);
 
@@ -24,7 +25,7 @@ const DEFAULTS = {
   fontScale: 1, theme: 'black', font: 'sans', align: 'center', seg: 'sentence',
   swipe: 'right-next', penDraws: true, context: false, tool: 'hl-yellow', origZoom: 1, dimPdf: true,
   dict: { koWikt: true, freeDict: true, enWikt: true },
-  ttsRate: 1, voice: { ko: '', en: '' }, ttsWordHL: true, micAuto: true, micLang: 'auto',
+  ttsRate: 1, voice: { ko: '', en: '' }, ttsWordHL: true, micAuto: true, micLang: 'auto', micRecord: false,
 };
 const settings = { ...DEFAULTS, ...store.load('settings', {}) };
 settings.dict = { ...DEFAULTS.dict, ...settings.dict };
@@ -110,6 +111,8 @@ function startDoc(doc, id, name) {
   state.id = id;
   state.name = name;
   state.ink = store.load('ink:' + id, {});
+  rec.keys = new Set();
+  store.recordingKeys(id).then(keys => { if (state.id === id) { rec.keys = keys; updateMyVoiceChip(); } });
   state.undo = [];
   origBuiltFor = null;
   resegment();
@@ -284,8 +287,13 @@ function updateSpeechBar(progress) {
   bar.hidden = !speech.mode;
   $('fnTts').classList.toggle('on', speech.mode === 'tts');
   $('fnMic').classList.toggle('on', speech.mode === 'mic');
+  $('fnRec').classList.toggle('on', speech.mode === 'rec');
   $('heard').hidden = speech.mode !== 'mic' || !$('heard').textContent;
+  updateMyVoiceChip();
+  for (const id of ['sbLevel', 'sbRecStop', 'sbRecDone']) $(id).hidden = true;
   if (!speech.mode) return;
+  if (speech.mode === 'rec') { updateRecBar(); return; }
+  $('sbSkip').hidden = false;
   const tts = speech.mode === 'tts';
   $('sbIcon').textContent = tts ? '🔊' : '🎤';
   $('sbIcon').classList.toggle('live', tts ? !speech.paused : speech.listening);
@@ -300,6 +308,12 @@ function updateSpeechBar(progress) {
 }
 
 function stopSpeech() {
+  stopPlayback();
+  if (rec.recorder) {
+    const r = rec.recorder;
+    finishClip().finally(() => { if (rec.recorder === r) closeRecorder(); });
+  }
+  speech.recStopped = false;
   speech.tts?.cancel();
   speech.tts = null;
   speech.listener?.stop();
@@ -392,6 +406,10 @@ function startMic() {
     onError: msg => { toast(msg, 4000); if (!speech.listener?.active) stopSpeech(); },
   });
   speech.listener.start(micLang());
+  if (settings.micRecord && recSupported) {
+    openRecorder().then(() => { if (speech.mode === 'mic') startClip(); else closeRecorder(); })
+      .catch(e => toast('녹음은 하지 못했습니다: ' + e.message, 3500));
+  }
   sp.keepAwake(true);
   setSpeechHL(0, 0);
   updateSpeechBar(0);
@@ -427,6 +445,15 @@ function checkMic() {
 
 // 구절이 바뀔 때마다 (자동 넘김이든 손으로 넘겼든)
 function onVerseShown() {
+  stopPlayback();
+  updateMyVoiceChip();
+  // 녹음 중이면 앞 구절 토막을 저장하고 이 구절 토막을 새로 시작
+  if (rec.recorder?.recording) {
+    finishClip().then(() => {
+      if ((speech.mode === 'rec' && !speech.recStopped) || (speech.mode === 'mic' && settings.micRecord)) startClip();
+    });
+  }
+  if (speech.mode === 'rec') { loadRecInfo(); return; }
   if (!speech.mode) return;
   const auto = speech.autoAdvance;
   speech.autoAdvance = false;
@@ -442,6 +469,192 @@ function onVerseShown() {
   setSpeechHL(0, 0);
   updateSpeechBar(0);
   checkMic();
+}
+
+/* ----- 녹음 · 내 목소리 다시 듣기 ----- */
+
+const rec = { recorder: null, keys: new Set(), audio: null, tts: null, timer: null, playing: null };
+
+function recMeta() {
+  const v = state.verses[state.idx];
+  return v && { docId: state.id, key: verseKey(v), doc: state.name, text: v.text, idx: state.idx };
+}
+
+async function openRecorder() {
+  if (!rec.recorder) rec.recorder = new VerseRecorder();
+  await rec.recorder.open();
+}
+
+function closeRecorder() {
+  rec.recorder?.close();
+  rec.recorder = null;
+  clearInterval(rec.timer);
+}
+
+function startClip() {
+  const m = recMeta();
+  if (!m || !rec.recorder?.stream) return;
+  rec.recorder.start(m, () => {
+    // 한 토막이 너무 길어지면: 녹음 모드는 멈추고, 내가 읽기는 새 토막으로
+    if (speech.mode === 'rec') stopRecording();
+    else finishClip().then(startClip);
+  });
+  clearInterval(rec.timer);
+  rec.timer = setInterval(() => { if (speech.mode === 'rec') updateRecBar(); }, 200);
+  updateSpeechBar();
+}
+
+async function finishClip() {
+  if (!rec.recorder?.recording) return null;
+  const clip = await rec.recorder.stop();
+  if (!clip) return null;
+  try {
+    await store.saveRecording({ ...clip.meta, blob: clip.blob, mime: clip.mime, duration: clip.duration });
+    rec.keys.add(clip.meta.key);
+  } catch (e) { toast('녹음을 저장하지 못했습니다 (저장 공간 부족?)', 3000); }
+  updateMyVoiceChip();
+  return clip;
+}
+
+async function startRecording() {
+  if (!recSupported) { toast('이 브라우저는 녹음을 지원하지 않습니다', 3000); return; }
+  if (speech.mode) stopSpeech();
+  speech.mode = 'rec';
+  speech.recStopped = false;
+  speech.recInfo = null;
+  updateSpeechBar();
+  try { await openRecorder(); }
+  catch (e) { toast(e.message, 4000); stopSpeech(); return; }
+  if (speech.mode !== 'rec') { closeRecorder(); return; }
+  startClip();
+  sp.keepAwake(true);
+  toast('녹음 중 · 톡 치면 다음 구절로 넘어가며 계속 녹음합니다', 2400);
+}
+
+async function stopRecording() {
+  if (speech.mode !== 'rec') return;
+  speech.recStopped = true;
+  clearInterval(rec.timer);
+  const clip = await finishClip();
+  closeRecorder();
+  sp.keepAwake(false);
+  if (!clip) toast('녹음이 너무 짧아 저장하지 않았습니다');
+  await loadRecInfo();
+}
+
+async function redoRecording() {
+  stopPlayback();
+  speech.recStopped = false;
+  updateSpeechBar();
+  try { await openRecorder(); } catch (e) { toast(e.message, 4000); speech.recStopped = true; updateSpeechBar(); return; }
+  startClip();
+  sp.keepAwake(true);
+}
+
+async function loadRecInfo() {
+  const v = state.verses[state.idx];
+  speech.recInfo = v && rec.keys.has(verseKey(v)) ? await store.getRecording(state.id, verseKey(v)).catch(() => null) : null;
+  updateSpeechBar();
+}
+
+function updateRecBar() {
+  const recording = !!rec.recorder?.recording;
+  $('sbIcon').textContent = recording ? '🔴' : '🎙';
+  $('sbIcon').classList.toggle('live', recording);
+  for (const id of ['sbPlay', 'sbRateBox', 'sbProg']) $(id).hidden = true;
+  $('sbSkip').hidden = !recording;
+  $('sbLevel').hidden = !recording;
+  $('sbRecStop').hidden = !recording;
+  $('sbRecDone').hidden = recording || speech.recStopped !== true;
+  if (recording) {
+    $('sbText').textContent = '녹음 중 ' + fmtTime(rec.recorder.elapsed());
+    $('sbLevel').firstChild.style.width = Math.round(rec.recorder.level() * 100) + '%';
+  } else if (speech.recStopped) {
+    const info = speech.recInfo;
+    $('sbText').textContent = info ? `구절 ${state.idx + 1} 녹음 ${fmtTime(info.duration)}` : '이 구절은 녹음 없음';
+    for (const id of ['sbMine', 'sbBoth', 'sbDown', 'sbDel']) $(id).hidden = !info;
+    $('sbRedo').textContent = info ? '⏺ 다시' : '⏺ 녹음';
+    $('sbMine').classList.toggle('playing', rec.playing === 'mine');
+    $('sbOrig').classList.toggle('playing', rec.playing === 'orig');
+  } else {
+    $('sbText').textContent = '마이크 여는 중…';
+  }
+}
+
+function updateMyVoiceChip() {
+  const v = state.verses[state.idx];
+  const has = !!v && rec.keys.has(verseKey(v));
+  const busyRec = !!rec.recorder?.recording || speech.mode === 'mic';
+  $('myVoice').hidden = !has || busyRec || state.screen !== 'reader' || (speech.mode === 'rec' && speech.recStopped);
+  $('myVoice').textContent = rec.playing === 'mine' ? '⏸ 내 목소리' : '🎧 내 목소리';
+  $('myVoice').classList.toggle('playing', rec.playing === 'mine');
+}
+
+function stopPlayback() {
+  if (rec.audio) { rec.audio.pause(); URL.revokeObjectURL(rec.audio.src); rec.audio = null; }
+  if (rec.tts) { rec.tts.cancel(); rec.tts = null; }
+  clearTimeout(rec.chain);
+  if (rec.playing) { rec.playing = null; updateMyVoiceChip(); if (speech.mode === 'rec') updateRecBar(); }
+}
+
+function setPlaying(what) {
+  rec.playing = what;
+  updateMyVoiceChip();
+  if (speech.mode === 'rec') updateRecBar();
+}
+
+async function playMine(after) {
+  const v = state.verses[state.idx];
+  const r = v && await store.getRecording(state.id, verseKey(v)).catch(() => null);
+  if (!r) { toast('이 구절은 녹음이 없습니다'); return; }
+  stopPlayback();
+  const a = new Audio(URL.createObjectURL(r.blob));
+  rec.audio = a;
+  a.onended = () => {
+    if (rec.audio !== a) return;
+    URL.revokeObjectURL(a.src); rec.audio = null; setPlaying(null);
+    after?.();
+  };
+  setPlaying('mine');
+  a.play().catch(() => { toast('재생하지 못했습니다'); rec.audio = null; setPlaying(null); });
+}
+
+function playOriginal(after) {
+  const v = state.verses[state.idx];
+  if (!v) return;
+  if (!sp.ttsSupported) { toast('이 브라우저는 읽어주기를 지원하지 않습니다'); return; }
+  stopPlayback();
+  const lang = sp.verseLang(v.text);
+  setPlaying('orig');
+  rec.tts = sp.speakVerse(v.text, {
+    lang, rate: settings.ttsRate, voiceURI: settings.voice[lang],
+    onEnd: ok => { rec.tts = null; setPlaying(null); if (ok) after?.(); },
+  });
+}
+
+// 원래 소리 → 내 목소리 이어 듣기
+function playCompare() {
+  playOriginal(() => { rec.chain = setTimeout(() => playMine(), 350); });
+}
+
+async function downloadRecording() {
+  const v = state.verses[state.idx];
+  const r = v && await store.getRecording(state.id, verseKey(v)).catch(() => null);
+  if (!r) return;
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(r.blob);
+  a.download = `${state.name.replace(/\.[^.]+$/, '')}-구절${state.idx + 1}.${fileExt(r.mime)}`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+async function deleteRecording() {
+  const v = state.verses[state.idx];
+  if (!v || !confirm('이 구절의 녹음을 지울까요?')) return;
+  stopPlayback();
+  await store.removeRecording(state.id, verseKey(v));
+  rec.keys.delete(verseKey(v));
+  await loadRecInfo();
 }
 
 function fillVoiceSelects() {
@@ -1351,6 +1564,11 @@ function openMenu() {
   $('sWordHL').checked = settings.ttsWordHL;
   $('sMicLang').value = settings.micLang;
   $('sMicAuto').checked = settings.micAuto;
+  $('sMicRecord').checked = settings.micRecord;
+  store.recordingStats().then(st => {
+    $('mClearRec').textContent = st.count ? `녹음 모두 지우기 (${st.count}개 · ${(st.bytes / 1048576).toFixed(1)}MB)` : '녹음 없음';
+    $('mClearRec').disabled = !st.count;
+  });
   fillVoiceSelects();
   $('sDictKo').checked = settings.dict.koWikt;
   $('sDictFree').checked = settings.dict.freeDict;
@@ -1376,6 +1594,18 @@ function bindMenu() {
   $('sWordHL').onchange = e => { settings.ttsWordHL = e.target.checked; saveSettings(); if (!e.target.checked && speech.hl?.cls === 'tts') setSpeechHL(0, 0); };
   $('sMicLang').onchange = e => { settings.micLang = e.target.value; saveSettings(); speech.listener?.setLang(micLang()); };
   $('sMicAuto').onchange = e => { settings.micAuto = e.target.checked; saveSettings(); };
+  $('sMicRecord').onchange = e => { settings.micRecord = e.target.checked; saveSettings(); };
+  $('mClearRec').onclick = async () => {
+    if (!confirm('모든 문서의 녹음을 지울까요?')) return;
+    stopPlayback();
+    await store.clearRecordings();
+    rec.keys = new Set();
+    updateMyVoiceChip();
+    if (speech.mode === 'rec') loadRecInfo();
+    $('mClearRec').textContent = '녹음 없음';
+    $('mClearRec').disabled = true;
+    toast('녹음을 모두 지웠습니다');
+  };
   for (const [id, k] of [['sDictKo', 'koWikt'], ['sDictFree', 'freeDict'], ['sDictEn', 'enWikt']]) {
     $(id).onchange = e => { settings.dict[k] = e.target.checked; saveSettings(); };
   }
@@ -1493,6 +1723,19 @@ function init() {
   $('sbFaster').onclick = () => changeRate(0.1);
   $('sbSkip').onclick = () => next();
   $('sbStop').onclick = stopSpeech;
+  $('fnRec').onclick = () => (speech.mode === 'rec' ? stopSpeech() : startRecording());
+  $('sbRecStop').onclick = stopRecording;
+  $('sbMine').onclick = () => (rec.playing === 'mine' ? stopPlayback() : playMine());
+  $('sbOrig').onclick = () => (rec.playing === 'orig' ? stopPlayback() : playOriginal());
+  $('sbBoth').onclick = playCompare;
+  $('sbRedo').onclick = redoRecording;
+  $('sbDown').onclick = downloadRecording;
+  $('sbDel').onclick = deleteRecording;
+  $('myVoice').onclick = () => {
+    if (rec.playing === 'mine') { stopPlayback(); return; }
+    if (speech.mode === 'tts') stopSpeech();
+    playMine();
+  };
   sp.onVoicesReady(() => { if ($('menu').open) fillVoiceSelects(); });
   $('homeWords').onclick = openWordbook;
   $('mWords').onclick = () => { $('menu').close(); openWordbook(); };
@@ -1568,6 +1811,7 @@ function init() {
       else if (e.key === 'w') openWordbook();
       else if (e.key === 's') (speech.mode === 'tts' ? toggleTtsPause() : startTts());
       else if (e.key === 'm') (speech.mode === 'mic' ? stopSpeech() : startMic());
+      else if (e.key === 'r') (speech.mode !== 'rec' ? startRecording() : rec.recorder?.recording ? stopRecording() : redoRecording());
       else if ((e.ctrlKey || e.metaKey) && e.key === 'z') undoStroke();
     } else if (state.screen === 'wordbook') {
       if (!$('review').hidden) {
@@ -1606,4 +1850,4 @@ function init() {
 init();
 
 // 개발·테스트용
-window.hanjeol = { state, settings, openFile, showVerse, showFnBar, setDictMode, wb, openWordbook, speech };
+window.hanjeol = { state, settings, openFile, showVerse, showFnBar, setDictMode, wb, openWordbook, speech, rec };
