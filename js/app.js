@@ -41,7 +41,7 @@ Rest a finger or a pen on the screen for a moment and the highlighter and colore
 
 Your ink is saved on this device, so it is still there when you open the same document again. Now choose Open another document in the menu and try a PDF, Word or HWP file.`;
 
-const APP_VERSION = '0.18.3';   // sw.js 의 VERSION 과 같이 바꾼다
+const APP_VERSION = '0.18.4';   // sw.js 의 VERSION 과 같이 바꾼다
 
 const DEFAULTS = {
   fontScale: 1, theme: 'black', bgColor: '#101820', fgColor: '#ece8df', bgLight: 0,
@@ -986,10 +986,23 @@ function buildToolbar() {
     b.title = t.label;
     b.setAttribute('aria-label', t.label);
     b.dataset.id = t.id;
-    b.onclick = () => { settings.tool = t.id; saveSettings(); markTool(); };
+    b.onclick = () => {
+      // 접힌 도구 모음에서 도구를 누르면 펼치기만 한다
+      if ($('toolbar').classList.contains('mini')) { setTbMini(false); return; }
+      settings.tool = t.id; saveSettings(); markTool();
+      setTbMini(true);   // 고르면 접어서 글자를 가리지 않게
+    };
     box.appendChild(b);
   }
   markTool();
+}
+
+// 도구 모음 접기·펼치기: 접히면 고른 도구 · 되돌리기 · 앞뒤 · ▲ · 넘기기만 한 줄로
+function setTbMini(on) {
+  $('toolbar').classList.toggle('mini', on);
+  $('tbMore').textContent = on ? '▲' : '▼';
+  $('tbMore').setAttribute('aria-label', on ? tl('도구 펼치기') : tl('도구 접기'));
+  $('tbMore').title = $('tbMore').getAttribute('aria-label');
 }
 
 function markTool() {
@@ -1061,7 +1074,7 @@ function setDrawMode(on) {
   const host = inOrig ? $('original') : $('reader');
   if ($('toolbar').parentElement !== host) host.appendChild($('toolbar'));
   $('toolbar').hidden = !on;
-  if (on) { setDictMode(false); closeDict(); syncInkOpts(); }
+  if (on) { setTbMini(false); setDictMode(false); closeDict(); syncInkOpts(); }
   $('fnbar').hidden = on || !state.fnbar;
 }
 
@@ -1587,6 +1600,7 @@ stage.addEventListener('pointerdown', e => {
     }
     // 길게 누름 → 도구 모음을 띄우고 그 자리부터 바로 칠하기
     setDrawMode(true);
+    setTbMini(true);
     navigator.vibrate?.(15);
     g.type = 'draw';
     g.fromLong = true;
@@ -2159,6 +2173,7 @@ function bindAnchoredDraw(el, layer, persist, em) {
       longT = setTimeout(() => {
         if (!d || d.id !== e.pointerId || d.moved) return;
         setDrawMode(true);
+        setTbMini(true);
         navigator.vibrate?.(15);
         start(d.x0, d.y0, 0.5);
       }, LONG_MS);
@@ -3520,6 +3535,7 @@ function bindFlow() {
       fLong = setTimeout(() => {
         if (!fd || fd.id !== e.pointerId || fd.moved) return;
         setDrawMode(true);
+        setTbMini(true);
         navigator.vibrate?.(15);
         startDraw(fd.x0, fd.y0, 0.5);
       }, LONG_MS);
@@ -3706,6 +3722,12 @@ function init() {
   $('undoBtn').onclick = undoStroke;
   $('fnDict').onclick = () => setDictMode(!state.dictMode);
   $('fnPen').onclick = () => setDrawMode(true);
+  $('tbMore').onclick = () => setTbMini(!$('toolbar').classList.contains('mini'));
+  // 필기를 시작하면(도구 모음 밖을 누르면) 도구 모음을 접는다
+  document.addEventListener('pointerdown', e => {
+    if (!state.drawMode || $('toolbar').hidden || $('toolbar').contains(e.target) || e.target.closest?.('dialog, header, #menuBtn')) return;
+    setTbMini(true);
+  }, true);
   $('fnOrig').onclick = () => openOriginal();
   $('fnFlow').onclick = () => { showFnBar(false); setFlow(!state.flow); };
   $('flowExit').onclick = () => setFlow(false);

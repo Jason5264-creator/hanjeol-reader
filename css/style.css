@@ -584,3 +584,10 @@ body.flow-on .edge-hint { display: none; }
 #updBanner[hidden] { display: none; }
 #updBanner button { background: none; border: none; color: #fff; font-size: .9rem; padding: 9px 6px 9px 16px; white-space: nowrap; }
 #updBanner #updClose { padding: 9px 14px 9px 8px; opacity: .8; }
+
+/* 필기 도구 모음 접힘: 고른 도구 · 되돌리기 · 앞뒤 · ▲ · 넘기기만 한 줄로, 글자를 가리지 않게 */
+#toolbar.mini { flex-wrap: nowrap; gap: 4px; padding: 5px 6px; bottom: calc(12px + var(--safe-b)); border-radius: 999px; }
+#toolbar.mini #tools .tool:not(.sel), #toolbar.mini #tbOpts, #toolbar.mini #tbFile, #toolbar.mini .sep { display: none; }
+#toolbar.mini > button:not(.tool) { padding: 6px 10px; }
+#toolbar.mini .tool { width: 34px; height: 34px; }
+#tbMore { font-size: .9rem; }
