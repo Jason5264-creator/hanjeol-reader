@@ -37,11 +37,11 @@
         <table>
           <tr><th>톡</th><td>다음 구절</td></tr>
           <tr><th>톡톡</th><td>원본 문서 보기 (원본에서 문장을 톡 → 그 구절부터 읽기)</td></tr>
-          <tr><th>오른쪽 위 ⋯</th><td>기능키 줄(읽어주기 · 사전 · 책갈피 · 포스트잇 · 표시 · 필기 · 원본 · 설정 · 나가기 …) 보이기·숨기기</td></tr>
+          <tr><th>오른쪽 아래 ⋯</th><td>기능키 줄(읽어주기 · 사전 · 책갈피 · 포스트잇 · 표시 · 필기 · 원본 · 설정 · 나가기 …) 보이기·숨기기</td></tr>
           <tr><th>오른쪽·아래로 밀기</th><td>다음 구절</td></tr>
           <tr><th>왼쪽·위로 밀기</th><td>이전 구절 <small>(글이 길면 위아래로 밀어 스크롤하고, 끝에서 한 번 더 밀면 넘어감)</small></td></tr>
           <tr><th>두 손가락 벌리기·오므리기</th><td>글자 확대·축소</td></tr>
-          <tr><th>길게 누르기</th><td>형광펜·색연필 도구가 나타남 → 그대로 움직이면 칠해짐</td></tr>
+          <tr><th>길게 누르기</th><td>형광펜·색연필·지우개 도구가 나타남 → 그대로 움직이면 칠해짐 (아래 줄에서 굵기·투명도·지우개 크기 조절)</td></tr>
           <tr><th>내 맘대로</th><td>⋯ 설정 → <b>손가락 동작</b>에서 톡·톡톡·네 방향 밀기·길게 누르기에 할 일을 고를 수 있음</td></tr>
           <tr><th>🔖 책갈피 · 📝 포스트잇</th><td>기능키 줄에서 지금 구절에 책갈피를 꽂거나 메모를 붙임. 📑 모아보기에서 골라 바로 가기</td></tr>
           <tr><th>✨ 표시</th><td>지금 구절에 밑줄·물결줄·두 줄·점선, 색칠, 아이콘(⭐ ❗ ❓ ❤️ 💡 …)을 남김</td></tr>
@@ -71,7 +71,7 @@
     </div>
     <div id="progress"><div id="bar"></div></div>
     <div id="count"></div>
-    <button id="menuBtn" class="ghost" aria-label="기능키 줄">⋯</button>
+    <button id="menuBtn" aria-label="기능키 줄">⋯</button>
     <span id="bmRibbon" hidden aria-label="책갈피한 구절">🔖</span>
     <button id="verseIcon" hidden aria-label="표시 고치기"></button>
     <button id="postit" hidden aria-label="포스트잇 보기·고치기"></button>
@@ -130,6 +130,19 @@
       <button id="tbPrev" title="이전 구절">‹</button>
       <button id="tbNext" title="다음 구절">›</button>
       <button id="tbDone" class="done" title="필기 끝내기">✋ 넘기기</button>
+      <div id="tbOpts">
+        <span id="tbPreview"></span>
+        <label class="tb-range"><span id="tbWidthLabel">굵기</span>
+          <input type="range" id="tbWidth" min="0.3" max="2" step="0.05" aria-label="굵기">
+          <output id="tbWidthVal"></output></label>
+        <label class="tb-range only-hl"><span>투명도</span>
+          <input type="range" id="tbAlpha" min="0.1" max="0.9" step="0.05" aria-label="형광펜 투명도">
+          <output id="tbAlphaVal"></output></label>
+        <span id="tbEraseMode" class="only-eraser">
+          <button type="button" data-em="stroke" title="닿은 획을 통째로 지우기">획 통째</button>
+          <button type="button" data-em="part" title="문지른 부분만 지우기">문지른 곳만</button>
+        </span>
+      </div>
     </div>
   </section>
 
@@ -415,7 +428,7 @@
       <div class="row">
         <button type="button" id="mInkFile">🖍 필기 파일 (내보내기 · 불러오기)</button>
       </div>
-      <p class="ver">한절 리더 v0.11.5</p>
+      <p class="ver">한절 리더 v0.11.6</p>
     </form>
   </dialog>
 

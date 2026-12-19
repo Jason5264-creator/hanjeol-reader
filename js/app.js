@@ -1,6 +1,6 @@
 import { parseFile, loadJSZip, textToParagraphs, renderPdfPage, pdfPageSize, pdfRangeRects, pdfHit } from './parsers.js';
 import { segmentDocument, isSkippedPara } from './segment.js';
-import { InkLayer, TOOLS } from './ink.js';
+import { InkLayer, TOOLS, HL_ALPHA } from './ink.js';
 import * as store from './storage.js';
 import { lookup, cleanWord, wordLang, externalLinks } from './dict.js';
 import * as wb from './wordbook.js';
@@ -28,7 +28,8 @@ const DEFAULTS = {
   fontScale: 1, theme: 'black', bgColor: '#101820', fgColor: '#ece8df', bgLight: 0,
   photo: false, photoOpacity: 25, photoBlur: 0, photoFit: 'cover', photoSize: 45, font: 'sans', align: 'center', seg: 'sentence',
   gestures: { tap: 'next', double: 'original', left: 'prev', right: 'next', up: 'prev', down: 'next', long: 'draw' },
-  penDraws: true, context: false, tool: 'hl-yellow', origZoom: 1, dimPdf: true,
+  penDraws: true, context: false, tool: 'hl-yellow', origZoom: 1,
+  ink: { hlWidth: 1, hlAlpha: 0.42, penWidth: 1, eraserSize: 1, eraserMode: 'stroke' }, dimPdf: true,
   dict: { koWikt: true, freeDict: true, enWikt: true },
   ttsRate: 1, voice: { ko: '', en: '' }, ttsWordHL: true, micAuto: true, micLang: 'auto', micRecord: false, skipPageNums: true, skipNoteMarks: true, skipNotes: true,
 };
@@ -806,6 +807,57 @@ function buildToolbar() {
 
 function markTool() {
   document.querySelectorAll('#tools .tool').forEach(b => b.classList.toggle('sel', b.dataset.id === settings.tool));
+  syncInkOpts();
+}
+
+// 도구 모음 둘째 줄: 고른 도구에 맞는 굵기 · 투명도 · 지우개 크기
+const INK_OPTS = {
+  hlWidth: [0.3, 2, 0.05], hlAlpha: [0.1, 0.9, 0.05], penWidth: [0.4, 4, 0.1], eraserSize: [0.4, 3, 0.1],
+};
+
+function inkOpts() {
+  return { hlWidth: 1, hlAlpha: HL_ALPHA, penWidth: 1, eraserSize: 1, eraserMode: 'stroke', ...settings.ink };
+}
+
+function syncInkOpts() {
+  const t = currentTool(), o = inkOpts();
+  ink.opts = o;
+  const kind = t.tool;
+  $('tbOpts').dataset.kind = kind;
+  const wKey = kind === 'hl' ? 'hlWidth' : kind === 'pen' ? 'penWidth' : 'eraserSize';
+  const w = $('tbWidth');
+  [w.min, w.max, w.step] = INK_OPTS[wKey];
+  w.value = o[wKey];
+  $('tbWidthLabel').textContent = kind === 'eraser' ? '크기' : '굵기';
+  $('tbWidthVal').textContent = `${Math.round(o[wKey] * 100)}%`;
+  $('tbAlpha').value = +(1 - o.hlAlpha).toFixed(2);
+  $('tbAlphaVal').textContent = `${Math.round((1 - o.hlAlpha) * 100)}%`;
+  document.querySelectorAll('#tbEraseMode button').forEach(b => b.classList.toggle('sel', b.dataset.em === o.eraserMode));
+  // 미리보기: 지금 굵기·투명도로 짧은 줄
+  const pv = $('tbPreview'), em = 22;
+  if (kind === 'hl') {
+    pv.style.cssText = `height:${Math.max(3, em * 1.05 * o.hlWidth)}px;background:${t.color};opacity:${o.hlAlpha};border-radius:2px;width:44px`;
+  } else if (kind === 'pen') {
+    pv.style.cssText = `height:${Math.max(1, em * 0.09 * o.penWidth)}px;background:${t.color};border-radius:9px;width:44px`;
+  } else {
+    const d = Math.min(56, 2 * em * 0.6 * o.eraserSize);
+    pv.style.cssText = `height:${d}px;width:${d}px;border-radius:50%;border:1.5px dashed #ccc;background:rgba(255,255,255,.1)`;
+  }
+}
+
+function setInkOpt(k, v) {
+  settings.ink = { ...inkOpts(), [k]: v };
+  saveSettings();
+  syncInkOpts();
+}
+
+function bindInkOpts() {
+  $('tbWidth').oninput = e => {
+    const kind = currentTool().tool;
+    setInkOpt(kind === 'hl' ? 'hlWidth' : kind === 'pen' ? 'penWidth' : 'eraserSize', +e.target.value);
+  };
+  $('tbAlpha').oninput = e => setInkOpt('hlAlpha', +(1 - e.target.value).toFixed(2));
+  document.querySelectorAll('#tbEraseMode button').forEach(b => { b.onclick = () => setInkOpt('eraserMode', b.dataset.em); });
 }
 
 function setDrawMode(on) {
@@ -1236,9 +1288,7 @@ function persistInk() {
 
 function undoStroke() {
   const v = state.verses[state.idx];
-  if (!v || !ink.strokes.length) { toast('되돌릴 필기가 없습니다'); return; }
-  ink.strokes.pop();
-  ink.redraw();
+  if (!v || !ink.undo()) { toast('되돌릴 필기가 없습니다'); return; }
   persistInk();
 }
 
@@ -2893,6 +2943,7 @@ function init() {
   applySettings();
   loadPhoto();
   buildToolbar();
+  bindInkOpts();
   bindMenu();
   bindMarks();
   bindInkFile();
