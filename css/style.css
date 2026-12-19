@@ -546,3 +546,11 @@ body.flow-on #figRefs { display: none !important; }
 #origContent .ofig.cur { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
 .fig-table .cell-img { display: block; max-width: 100%; max-height: 14em; margin: .2em auto; background: #fff; border-radius: 3px; }
 #figViewBody .fig-card { max-width: none; }
+
+/* 사전 켜짐 표시 (기능키 줄이 닫혀 있을 때) */
+#dictChip {
+  position: absolute; left: 50%; transform: translateX(-50%); top: calc(10px + env(safe-area-inset-top, 0px)); z-index: 7;
+  background: rgba(30,60,110,.9); border: 1px solid #4d8dff; border-radius: 999px; padding: 6px 14px;
+  font-size: .85rem; color: #e6efff; white-space: nowrap;
+}
+#dictChip[hidden] { display: none; }

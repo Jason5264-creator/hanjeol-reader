@@ -45,7 +45,7 @@ const DEFAULTS = {
   fontScale: 1, theme: 'black', bgColor: '#101820', fgColor: '#ece8df', bgLight: 0,
   photo: false, photoOpacity: 25, photoBlur: 0, photoFit: 'cover', photoSize: 45, font: 'sans', align: 'center', seg: 'sentence',
   gestures: { tap: 'next', double: 'original', left: 'prev', right: 'next', up: 'prev', down: 'next', long: 'draw' },
-  penDraws: true, context: false, tool: 'hl-yellow', origZoom: 1,
+  penDraws: true, context: false, fnAutoHide: true, tool: 'hl-yellow', origZoom: 1,
   flowScale: 1, flowFull: true,   // 화면가득 보기: 글자 크기 · 전체 화면
   ink: {},   // 필기 도구 굵기·투명도·선 모양 (ink.js DEFAULT_OPTS 위에 덮어씀) dimPdf: true,
   dict: { koWikt: !isEn, freeDict: true, enWikt: true },
@@ -98,10 +98,11 @@ function busy(on, text) {
 }
 
 function show(screen) {
-  if (screen !== state.screen) closeDict();
+  if (screen !== state.screen) { closeDict(); if (screen !== 'reader' && state.dictMode) setDictMode(false); }
   if (screen !== 'reader' && speech.mode) stopSpeech();
   state.screen = screen;
   for (const s of ['home', 'reader', 'original', 'wordbook']) $(s).hidden = s !== screen;
+  syncDictChip();
   syncBackGuard();
 }
 
@@ -1061,7 +1062,12 @@ function setDrawMode(on) {
 function showFnBar(on) {
   state.fnbar = on;
   $('fnbar').hidden = !on || state.drawMode;
-  if (!on) { setDictMode(false); closeDict(); }
+  syncDictChip();
+}
+
+// 사전 켜짐 표시: 기능키 줄이 닫혀 있어도 사전이 켜진 것을 알리고, 눌러서 끌 수 있게
+function syncDictChip() {
+  $('dictChip').hidden = !(state.dictMode && state.screen === 'reader' && !state.fnbar);
 }
 
 /* ================= 사전 ================= */
@@ -1076,6 +1082,7 @@ function setDictMode(on) {
   state.dictMode = on;
   document.body.classList.toggle('dict-mode', on);
   $('fnDict').classList.toggle('on', on);
+  syncDictChip();
   if (!on) { clearWordHL(); closeDict(); }
   else toast(tl('낱말 위에 손가락을 대 보세요'), 1400);
 }
@@ -1670,7 +1677,7 @@ const ACTIONS = {
   draw:     [tl('필기 (형광펜·색연필)'), () => setDrawMode(true)],
   flow:     [tl('화면가득 보기 (위아래로 밀어 읽기)'), () => setFlow(!state.flow)],
   tts:      [tl('읽어주기 시작·멈춤'), () => (speech.mode === 'tts' ? stopSpeech() : startTts())],
-  dict:     [tl('사전 켜기·끄기'), () => { showFnBar(true); setDictMode(!state.dictMode); }],
+  dict:     [tl('사전 켜기·끄기'), () => setDictMode(!state.dictMode)],
   words:    [tl('단어장'), () => openWordbook()],
   mark:     [tl('책갈피 꽂기·빼기'), () => toggleBookmark()],
   note:     [tl('포스트잇 붙이기'), () => openNote()],
@@ -2194,6 +2201,7 @@ function openMenu() {
   $('sDictFree').checked = settings.dict.freeDict;
   $('sDictEn').checked = settings.dict.enWikt;
   $('sContext').checked = settings.context;
+  $('sFnAutoHide').checked = settings.fnAutoHide;
   $('sFlowFull').checked = settings.flowFull;
   $('jumpNum').max = state.verses.length;
   $('jumpNum').value = state.idx + 1;
@@ -2957,6 +2965,7 @@ function bindMenu() {
     $(id).onchange = e => { settings.dict[k] = e.target.checked; saveSettings(); };
   }
   $('sFlowFull').onchange = e => { settings.flowFull = e.target.checked; saveSettings(); };
+  $('sFnAutoHide').onchange = e => { settings.fnAutoHide = e.target.checked; saveSettings(); };
   $('sContext').onchange = e => { settings.context = e.target.checked; saveSettings(); renderContext(); syncInkFrame(); };
   // 구절 나누는 방식이 바뀌면 다시 나누고 읽던 자리 유지
   const resegmentKeep = () => {
@@ -3608,6 +3617,14 @@ function init() {
   $('fnMenu').onclick = openMenu;
   $('fnClose').onclick = () => showFnBar(false);
   $('fnExit').onclick = exitDocument;
+  // 기능을 고르면 기능키 줄은 닫는다(글자를 가리지 않게). 글자 크기 단추는 여러 번 누르므로 남겨 둔다
+  const FN_KEEP = new Set(['fnSmaller', 'fnBigger', 'fnClose']);
+  $('fnbar').addEventListener('click', e => {
+    const b = e.target.closest('button');
+    if (!b || FN_KEEP.has(b.id) || !settings.fnAutoHide || !state.fnbar) return;
+    showFnBar(false);
+  });
+  $('dictChip').onclick = () => setDictMode(false);
   $('origExit').onclick = exitDocument;
   $('dictClose').onclick = () => { closeDict(); clearWordHL(); };
 
@@ -3722,7 +3739,7 @@ function init() {
         else if (state.drawMode) setDrawMode(false);
         else showFnBar(false);
       }
-      else if (e.key === 'd') { showFnBar(true); setDictMode(!state.dictMode); }
+      else if (e.key === 'd') setDictMode(!state.dictMode);
       else if (e.key === 'w') openWordbook();
       else if (e.key === 's') (speech.mode === 'tts' ? toggleTtsPause() : startTts());
       else if (e.key === 'm') (speech.mode === 'mic' ? stopSpeech() : startMic());

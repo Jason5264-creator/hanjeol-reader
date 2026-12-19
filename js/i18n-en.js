@@ -447,7 +447,7 @@ export const EN = {
   "🖍 필기 파일 (내보내기 · 불러오기)": "🖍 Ink file (export · import)",
   "언어 · Language": "Language · 언어",
   "❓ 도움말": "❓ Help",
-  "한절 리더 v0.17.0": "Hanjeol Reader v0.17.0",
+  "한절 리더 v0.17.1": "Hanjeol Reader v0.17.1",
   "도움말": "Help",
   "문서를 여는 중…": "Opening document…",
   "기능키 줄": "Function bar",
@@ -505,4 +505,6 @@ export const EN = {
   "한 장으로 · 문서 속 원래 자리에": "As one page · in its original place",
   "보여 주지 않기 (표 글은 구절로 읽기)": "Don't show (read table text as verses)",
   "화면에 맞추기": "Fit to screen",
+  "기능키를 고르면 기능키 줄 닫기": "Close the function bar after choosing a function",
+  "📖 사전 켜짐 ✕": "📖 Dictionary on ✕",
 };
