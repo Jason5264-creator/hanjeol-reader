@@ -304,3 +304,6 @@ body.dict-mode #stage { cursor: help; }
 }
 #myVoice.playing { color: #4fc3f7; border-color: #4fc3f7; }
 body:has(#fnbar:not([hidden])) #myVoice { bottom: calc(96px + var(--safe-b)); }
+
+/* 원본 보기: 구절로 읽을 때 건너뛰는 쪽 번호·머리말 */
+#origContent p.skipped { opacity: .4; font-size: .8em; }

@@ -1,5 +1,5 @@
 import { parseFile, textToParagraphs, renderPdfPage, pdfPageSize, pdfRangeRects, pdfHit } from './parsers.js';
-import { segmentDocument } from './segment.js';
+import { segmentDocument, isSkippedPara } from './segment.js';
 import { InkLayer, TOOLS } from './ink.js';
 import * as store from './storage.js';
 import { lookup, cleanWord, wordLang, externalLinks } from './dict.js';
@@ -25,7 +25,7 @@ const DEFAULTS = {
   fontScale: 1, theme: 'black', font: 'sans', align: 'center', seg: 'sentence',
   swipe: 'right-next', penDraws: true, context: false, tool: 'hl-yellow', origZoom: 1, dimPdf: true,
   dict: { koWikt: true, freeDict: true, enWikt: true },
-  ttsRate: 1, voice: { ko: '', en: '' }, ttsWordHL: true, micAuto: true, micLang: 'auto', micRecord: false,
+  ttsRate: 1, voice: { ko: '', en: '' }, ttsWordHL: true, micAuto: true, micLang: 'auto', micRecord: false, skipPageNums: true,
 };
 const settings = { ...DEFAULTS, ...store.load('settings', {}) };
 settings.dict = { ...DEFAULTS.dict, ...settings.dict };
@@ -125,7 +125,7 @@ function startDoc(doc, id, name) {
 }
 
 function resegment() {
-  state.verses = segmentDocument(state.doc.paragraphs, settings.seg);
+  state.verses = segmentDocument(state.doc.paragraphs, settings.seg, { skipPageNums: settings.skipPageNums });
 }
 
 // 문단 p 의 글자 위치 off 를 담은 구절 번호
@@ -1350,6 +1350,7 @@ function buildTextOriginal() {
     }
     lastPage = para.page ?? lastPage;
     const el = document.createElement('p');
+    if (isSkippedPara(para, { skipPageNums: settings.skipPageNums })) el.className = 'skipped';
     let pos = 0;
     while (vi < state.verses.length && state.verses[vi].p === p) {
       const v = state.verses[vi];
@@ -1564,6 +1565,7 @@ function openMenu() {
   $('sWordHL').checked = settings.ttsWordHL;
   $('sMicLang').value = settings.micLang;
   $('sMicAuto').checked = settings.micAuto;
+  $('sSkipNums').checked = settings.skipPageNums;
   $('sMicRecord').checked = settings.micRecord;
   store.recordingStats().then(st => {
     $('mClearRec').textContent = st.count ? `녹음 모두 지우기 (${st.count}개 · ${(st.bytes / 1048576).toFixed(1)}MB)` : '녹음 없음';
@@ -1610,14 +1612,16 @@ function bindMenu() {
     $(id).onchange = e => { settings.dict[k] = e.target.checked; saveSettings(); };
   }
   $('sContext').onchange = e => { settings.context = e.target.checked; saveSettings(); renderContext(); syncInkFrame(); };
-  $('sSeg').onchange = e => {
-    settings.seg = e.target.value; saveSettings();
+  // 구절 나누는 방식이 바뀌면 다시 나누고 읽던 자리 유지
+  const resegmentKeep = () => {
     if (!state.doc) return;
     const v = state.verses[state.idx];
     resegment();
     origBuiltFor = null;
-    showVerse(findVerse(v.p, v.s));
+    showVerse(v ? findVerse(v.p, v.s) : 0);
   };
+  $('sSeg').onchange = e => { settings.seg = e.target.value; saveSettings(); resegmentKeep(); };
+  $('sSkipNums').onchange = e => { settings.skipPageNums = e.target.checked; saveSettings(); resegmentKeep(); };
   $('jumpBtn').onclick = () => { showVerse((+$('jumpNum').value || 1) - 1); $('menu').close(); };
   $('mOpen').onclick = () => { $('menu').close(); $('fileInput').click(); };
   $('mHome').onclick = () => { $('menu').close(); goHome(); };

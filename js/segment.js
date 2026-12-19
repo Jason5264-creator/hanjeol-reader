@@ -71,16 +71,43 @@ function mergeFragments(text, ranges) {
   return out;
 }
 
-export function segmentDocument(paragraphs, mode = 'sentence') {
+// 쪽 번호처럼 보이는 글: "12", "- 12 -", "12 / 340", "p. 12", "Page 3 of 10", "12쪽", "[12]"
+// margin=true(쪽 가장자리)일 때만 로마 숫자(iv, xii)도 쪽 번호로 본다
+export function isPageNumber(text, margin = false) {
+  const t = text.replace(/\s+/g, ' ').trim();
+  if (!t || t.length > 24) return false;
+  // 숫자 앞뒤에 기호만 있는 경우 ("- 12 -", "·12·", PDF 글꼴 탓에 깨진 기호 포함)
+  if (/^[^\p{L}\p{N}]*\d{1,4}[^\p{L}\p{N}]*$/u.test(t)) return true;
+  if (/^[\[(〔<〈]\s*\d{1,4}\s*[\])〕>〉]$/.test(t)) return true;
+  if (/^\d{1,4}\s*[/|]\s*\d{1,4}$/.test(t)) return true;
+  if (/^(page|pg\.?|p\.)\s*\d{1,4}(\s*(of|\/)\s*\d{1,4})?$/i.test(t)) return true;
+  if (/^(제\s*)?\d{1,4}\s*(쪽|페이지|면)(\s*\/\s*\d{1,4})?$/.test(t)) return true;
+  if (/^-?\s*\d{1,4}\s*-?\s*(쪽|페이지)$/.test(t)) return true;
+  if (margin && /^[-–—]?\s*[ivxlcdm]{1,7}\s*[-–—]?$/i.test(t)) return true;
+  return false;
+}
+
+// opts.skipPageNums: 쪽 번호·머리말·꼬리말은 구절로 만들지 않음 (원본 보기에는 그대로 있음)
+export function segmentDocument(paragraphs, mode = 'sentence', opts = {}) {
+  const skip = opts.skipPageNums !== false;
   const verses = [];
   paragraphs.forEach((para, p) => {
+    if (skip && (para.skip || isPageNumber(para.text, !!para.margin))) return;
     let ranges = mergeFragments(para.text, sentenceRanges(para.text));
     if (mode === 'clause') ranges = ranges.flatMap(([s, e]) => splitClauses(para.text, s, e, 40));
     for (let [s, e] of ranges) {
       [s, e] = trimRange(para.text, s, e);
+      const text = para.text.slice(s, e);
       // 글자·숫자가 하나도 없는 조각(●, ─── 같은 기호만)은 구절로 보여 주지 않음
-      if (e > s && /[\p{L}\p{N}]/u.test(para.text.slice(s, e))) verses.push({ p, s, e, text: para.text.slice(s, e) });
+      if (e <= s || !/[\p{L}\p{N}]/u.test(text)) continue;
+      if (skip && isPageNumber(text)) continue;
+      verses.push({ p, s, e, text });
     }
   });
   return verses;
+}
+
+// 원본 보기에서 흐리게 보여 줄 문단인가
+export function isSkippedPara(para, opts = {}) {
+  return opts.skipPageNums !== false && !!(para.skip || isPageNumber(para.text, !!para.margin));
 }

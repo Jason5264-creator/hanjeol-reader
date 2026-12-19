@@ -1,6 +1,10 @@
 // 문서 파일 → { kind, paragraphs: [{ text, page?, spans? }], pdf? }
 // paragraphs[i].page : PDF 쪽 번호 / PPTX 슬라이드 번호 / HWP·HWPX 구역 번호 (1부터)
 // paragraphs[i].spans: PDF 전용. [{ s, e, item }] 문단 글자 범위 ↔ pdf.js 텍스트 조각
+// paragraphs[i].margin: PDF 전용. 쪽 위('top')·아래('bottom') 가장자리 글
+// paragraphs[i].skip  : 'pagenum' 쪽 번호 / 'header' 머리말·꼬리말 → 구절로 읽을 때 건너뜀(설정)
+
+import { isPageNumber } from './segment.js';
 
 const PDFJS_BASE = new URL('../vendor/pdfjs/', import.meta.url).href;
 let pdfjsLib = null;
@@ -104,6 +108,15 @@ async function parsePdf(buf) {
     const tc = await page.getTextContent();
     const items = tc.items.filter(it => typeof it.str === 'string');
     pageItems[pn] = items;
+    // 쪽의 위·아래 가장자리(쪽 번호, 머리말·꼬리말이 놓이는 곳)
+    const vb = page.view; // [x0, y0, x1, y1]
+    const y0 = vb[1], H = vb[3] - vb[1];
+    const zone = it => {
+      const y = it.transform[5] - y0;
+      if (y < H * 0.075) return 'bottom';
+      if (y > H * 0.915) return 'top';
+      return 'body';
+    };
 
     let cur = null;
     let prev = null; // 직전의 글자 있는 조각
@@ -115,17 +128,20 @@ async function parsePdf(buf) {
       const it = items[i];
       if (!it.str.trim()) continue;
       const h = Math.abs(it.transform[3]) || it.height || 10;
+      const z = zone(it);
       if (prev) {
         const ph = Math.abs(prev.transform[3]) || prev.height || 10;
         const dy = Math.abs(prev.transform[5] - it.transform[5]);
-        if (dy > Math.min(h, ph) * 0.5) {
+        // 가장자리 글은 본문과 섞지 않고, 줄마다 따로 문단으로
+        if (z !== zone(prev) || (z !== 'body' && dy > Math.min(h, ph) * 0.5)) flush();
+        else if (dy > Math.min(h, ph) * 0.5) {
           // 줄이 바뀜: 줄 간격이 넓거나 글자 크기가 달라지면(제목 ↔ 본문) 새 문단
           const sizeChange = Math.max(h, ph) / Math.min(h, ph) > 1.15;
           if (dy > Math.max(h, ph) * 1.9 || sizeChange) flush();
           else if (cur && !/[\s-]$/.test(cur.text)) cur.text += ' ';
         }
       }
-      if (!cur) cur = { text: '', page: pn, spans: [] };
+      if (!cur) cur = z === 'body' ? { text: '', page: pn, spans: [] } : { text: '', page: pn, spans: [], margin: z };
       const st = cur.text.length;
       cur.text += it.str;
       cur.spans.push({ s: st, e: cur.text.length, item: i });
@@ -134,7 +150,25 @@ async function parsePdf(buf) {
     flush();
     page.cleanup();
   }
+  markPageFurniture(paragraphs, pdf.numPages);
   return { kind: 'pdf', paragraphs, pdf, pageItems };
+}
+
+// 쪽 가장자리 문단 중 쪽 번호 → skip:'pagenum', 여러 쪽에 되풀이되는 머리말·꼬리말 → skip:'header'
+function markPageFurniture(paragraphs, numPages) {
+  const margins = paragraphs.filter(p => p.margin);
+  const pagesByKey = new Map();
+  const keyOf = t => t.replace(/\d+/g, '#').replace(/\s+/g, ' ').trim();
+  for (const p of margins) {
+    if (isPageNumber(p.text, true)) { p.skip = 'pagenum'; continue; }
+    const k = keyOf(p.text);
+    if (!pagesByKey.has(k)) pagesByKey.set(k, new Set());
+    pagesByKey.get(k).add(p.page);
+  }
+  const need = Math.max(3, Math.ceil(numPages * 0.3));
+  for (const p of margins) {
+    if (!p.skip && pagesByKey.get(keyOf(p.text))?.size >= need) p.skip = 'header';
+  }
 }
 
 /* ---------------- DOCX / HWPX / PPTX (zip + XML) ---------------- */
