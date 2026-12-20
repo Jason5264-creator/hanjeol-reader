@@ -434,7 +434,7 @@ body:has(#fnbar:not([hidden])) #myVoice { bottom: auto; top: calc(52px + env(saf
 #origContent p.skipped { opacity: .4; font-size: .8em; }
 
 /* 떠 있는 조절 줄·사전 창은 배경색과 상관없이 늘 어두운 판이므로, 글자도 늘 밝게 */
-#fnbar, #toolbar, #speechBar, #dictSheet, #myVoice {
+#fnbar, #toolbar, #speechBar, #dictSheet, #transSheet, #myVoice {
   --fg: #ece8df; --dim: #9a968e; --panel: #2a2a2e; --line: #3a3a40; color: var(--fg);
 }
 
@@ -591,3 +591,23 @@ body.flow-on .edge-hint { display: none; }
 #toolbar.mini > button:not(.tool) { padding: 6px 10px; }
 #toolbar.mini .tool { width: 34px; height: 34px; }
 #tbMore { font-size: .9rem; }
+
+/* 🌐 번역 창 (사전 창과 같은 모양, 아래쪽) */
+#transSheet {
+  position: fixed; z-index: 30; left: 0; right: 0; margin: 0 auto; width: min(720px, calc(100vw - 16px));
+  bottom: calc(84px + var(--safe-b)); max-height: 48vh; display: flex; flex-direction: column;
+  background: #1b1b1f; border: 1px solid #3a3a40; border-radius: 16px; box-shadow: 0 10px 40px rgba(0,0,0,.7);
+  animation: pop .15s ease-out; touch-action: pan-y; user-select: text; -webkit-user-select: text;
+}
+#transSheet[hidden] { display: none; }
+#transSheet .dict-head { align-items: center; }
+#transSheet .dict-head strong { font-size: 1.05rem; white-space: nowrap; }
+#transTo { background: #26262b; color: var(--fg); border: 1px solid #3a3a40; border-radius: 8px; padding: 4px 6px; font-size: .85rem; max-width: 40vw; }
+#transBody { overflow-y: auto; padding: 8px 16px 10px; line-height: 1.6; -webkit-overflow-scrolling: touch; }
+#transSrc { margin: 0 0 8px; color: var(--dim); font-size: .85rem; }
+#transOut { margin: 0; font-size: 1.1rem; }
+#transOut.loading { color: var(--dim); font-size: .95rem; }
+#transOut.err { color: #ff8a80; font-size: .95rem; }
+#transBy { margin: 6px 0 0; color: var(--dim); font-size: .75rem; text-align: right; }
+#transLinks { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 12px 12px; border-top: 1px solid #2e2e34; }
+#transLinks a { font-size: .82rem; color: #cfcbc3; text-decoration: none; border: 1px solid #3a3a40; border-radius: 999px; padding: 4px 10px; }

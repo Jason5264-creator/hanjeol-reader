@@ -10,6 +10,7 @@ import { exportOriginalPdf } from './pdfexport.js';
 import { FIG_S, tableElement, figureSrc, figureRefs, figureLabelText } from './figures.js';
 import * as sp from './speech.js';
 import { VerseRecorder, recSupported, fmtTime, fileExt } from './recorder.js';
+import { translate, TRANS_LANGS, autoTarget, papagoURL, googleURL } from './translate.js';
 
 const $ = id => document.getElementById(id);
 
@@ -41,7 +42,7 @@ Rest a finger or a pen on the screen for a moment and the highlighter and colore
 
 Your ink is saved on this device, so it is still there when you open the same document again. Now choose Open another document in the menu and try a PDF, Word or HWP file.`;
 
-const APP_VERSION = '0.18.4';   // sw.js 의 VERSION 과 같이 바꾼다
+const APP_VERSION = '0.19.0';   // sw.js 의 VERSION 과 같이 바꾼다
 
 const DEFAULTS = {
   fontScale: 1, theme: 'black', bgColor: '#101820', fgColor: '#ece8df', bgLight: 0,
@@ -52,7 +53,7 @@ const DEFAULTS = {
   ink: {},   // 필기 도구 굵기·투명도·선 모양 (ink.js DEFAULT_OPTS 위에 덮어씀) dimPdf: true,
   dict: { koWikt: !isEn, freeDict: true, enWikt: true },
   lang: 'auto',
-  ttsRate: 1, voice: { ko: '', en: '' }, ttsWordHL: true, micAuto: true, micLang: 'auto', micRecord: false, skipPageNums: true, skipNoteMarks: true, skipNotes: true, figMode: 'ref',
+  ttsRate: 1, voice: { ko: '', en: '' }, ttsWordHL: true, micAuto: true, micLang: 'auto', micRecord: false, skipPageNums: true, skipNoteMarks: true, skipNotes: true, figMode: 'ref', transTo: 'auto',
 };
 const settings = { ...DEFAULTS, ...store.load('settings', {}) };
 settings.dict = { ...DEFAULTS.dict, ...settings.dict };
@@ -106,7 +107,7 @@ function busy(on, text) {
 }
 
 function show(screen) {
-  if (screen !== state.screen) { closeDict(); if (screen !== 'reader' && state.dictMode) setDictMode(false); }
+  if (screen !== state.screen) { closeDict(); closeTrans(); if (screen !== 'reader' && state.dictMode) setDictMode(false); }
   if (screen !== 'reader' && speech.mode) stopSpeech();
   state.screen = screen;
   for (const s of ['home', 'reader', 'original', 'wordbook']) $(s).hidden = s !== screen;
@@ -130,6 +131,7 @@ function syncBackGuard() {
 function backStep() {
   for (const d of ['figView', 'helpDialog', 'menu', 'noteDialog', 'marksDialog', 'decoDialog', 'inkDialog', 'recDialog']) if ($(d).open) { $(d).close(); return; }
   if (!$('dictSheet').hidden || state.dictMode) { setDictMode(false); closeDict(); clearWordHL(); return; }
+  if (!$('transSheet').hidden) { closeTrans(); return; }
   if (state.drawMode) { setDrawMode(false); return; }
   if (state.screen === 'reader' && state.flow && !state.fnbar) { setFlow(false); return; }
   if (state.screen === 'original') { closeOriginal(); return; }
@@ -296,6 +298,7 @@ function showVerse(i, dir = 0) {
     store.save('pos:' + state.id, { p: v.p, s: v.s });
     updateMarkBadges();
     updateFigRefs();
+    if (!$('transSheet').hidden) runTrans();   // 번역 창이 열려 있으면 넘긴 구절도 번역
     onVerseShown();
   };
   clearTimeout(animTimer);
@@ -1744,6 +1747,7 @@ const ACTIONS = {
   note:     [tl('포스트잇 붙이기'), () => openNote()],
   marks:    [tl('책갈피·포스트잇 모아보기'), () => openMarks()],
   copy:     [tl('구절 복사'), () => copyVerse()],
+  trans:    [tl('구절 번역'), () => toggleTrans()],
   share:    [tl('구절 보내기'), () => shareVerse()],
   deco:     [tl('표시 남기기 (줄·색·아이콘)'), () => openDeco()],
   exit:     [tl('나가기 (문서 닫기)'), () => exitDocument()],
@@ -2810,12 +2814,10 @@ function bindMarks() {
   $('verseIcon').onclick = openDeco;
   bindDeco();
   $('fnList').onclick = openMarks;
-  $('fnCopy').onclick = copyVerse;
   $('fnShare').onclick = shareVerse;
   $('postit').onclick = openNote;
   const fromMenu = fn => () => { $('menu').close(); fn(); };
   $('mMarks').onclick = fromMenu(openMarks);
-  $('mCopy').onclick = fromMenu(copyVerse);
   $('mShare').onclick = fromMenu(shareVerse);
   for (const c of NOTE_COLORS) {
     const b = document.createElement('button');
@@ -3567,6 +3569,90 @@ function bindFlow() {
   document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement) flowFS = false; });
 }
 
+/* ================= 🌐 번역 ================= */
+
+let transReq = 0;
+
+function transTarget(text) {
+  return settings.transTo === 'auto' ? autoTarget(text, isEn) : settings.transTo;
+}
+
+function toggleTrans() {
+  if (!$('transSheet').hidden) { closeTrans(); return; }
+  if (state.dictMode) setDictMode(false);
+  closeDict();
+  $('transSheet').hidden = false;
+  syncBackGuard();
+  runTrans();
+}
+
+function closeTrans() {
+  if ($('transSheet').hidden) return;
+  $('transSheet').hidden = true;
+  transReq++;
+  speechSynthesis?.cancel?.();
+}
+
+async function runTrans() {
+  const v = curVerse();
+  const src = $('transSrc'), out = $('transOut'), by = $('transBy');
+  const text = (v?.fig ? (v.fig.caption || '') : v?.text || '').trim();
+  src.textContent = text;
+  out.className = 'loading';
+  by.textContent = '';
+  const links = $('transLinks');
+  links.innerHTML = '';
+  if (!text) { out.textContent = tl('번역할 글이 없습니다'); return; }
+  const to = transTarget(text);
+  for (const [name, url] of [[tl('파파고'), papagoURL(text, to)], [tl('구글 번역'), googleURL(text, to)]]) {
+    const a = document.createElement('a');
+    a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer'; a.textContent = name + ' ↗';
+    links.appendChild(a);
+  }
+  $('transOut').lang = to;
+  if (!navigator.onLine) { out.className = 'err'; out.textContent = tl('인터넷에 연결되어 있지 않습니다'); return; }
+  out.textContent = tl('번역하는 중…');
+  const my = ++transReq;
+  try {
+    const r = await translate(text, to);
+    if (my !== transReq) return;
+    out.className = '';
+    out.textContent = r.text;
+    const name = (TRANS_LANGS.find(l => l[0] === to) || [to, to])[1];
+    by.textContent = '→ ' + name + ' · ' + r.by;
+  } catch {
+    if (my !== transReq) return;
+    out.className = 'err';
+    out.textContent = tl('번역하지 못했습니다. 아래 파파고·구글 번역에서 열어 보세요.');
+  }
+}
+
+function bindTrans() {
+  const sel = $('transTo');
+  sel.innerHTML = '';
+  for (const [code, name] of [['auto', tl('자동')], ...TRANS_LANGS]) {
+    const o = document.createElement('option');
+    o.value = code; o.textContent = name;
+    sel.appendChild(o);
+  }
+  sel.value = settings.transTo;
+  sel.onchange = () => { settings.transTo = sel.value; saveSettings(); runTrans(); };
+  $('fnTrans').onclick = toggleTrans;
+  $('transClose').onclick = closeTrans;
+  $('transCopy').onclick = async () => {
+    const t = $('transOut').className ? '' : $('transOut').textContent;
+    if (t) toast((await copyText(t)) ? tl('번역을 복사했습니다') : tl('복사하지 못했습니다'));
+  };
+  $('transSpeak').onclick = () => {
+    const t = $('transOut').className ? '' : $('transOut').textContent;
+    if (!t || !window.speechSynthesis) return;
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(t);
+    u.lang = $('transOut').lang || 'en';
+    speechSynthesis.speak(u);
+  };
+}
+
 /* ================= 버전 · 업데이트 ================= */
 
 let newVersion = null;   // 서버에 있는 더 새 버전 (없으면 null)
@@ -3710,6 +3796,7 @@ function init() {
   bindRecFile();
   bindLangHelp();
   bindFigView();
+  bindTrans();
 
   $('openBtn').onclick = () => $('fileInput').click();
   $('sampleBtn').onclick = openSample;
@@ -3865,6 +3952,7 @@ function init() {
       }
       else if (e.key === 'd') setDictMode(!state.dictMode);
       else if (e.key === 'w') openWordbook();
+      else if (e.key === 't') toggleTrans();
       else if (e.key === 's') (speech.mode === 'tts' ? toggleTtsPause() : startTts());
       else if (e.key === 'm') (speech.mode === 'mic' ? stopSpeech() : startMic());
       else if (e.key === 'r') (speech.mode !== 'rec' ? startRecording() : rec.recorder?.recording ? stopRecording() : redoRecording());

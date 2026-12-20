@@ -65,7 +65,7 @@
   <li><a href="#k-flow">📜 화면가득 보기</a></li>
   <li><a href="#k-marks">책갈피 · 포스트잇 · 표시</a></li>
   <li><a href="#k-collect">📑 모아보기 · 내보내기</a></li>
-  <li><a href="#k-copy">📋 복사 · 📤 보내기</a></li>
+  <li><a href="#k-copy">🌐 번역 · 📤 보내기</a></li>
   <li><a href="#k-ink">🖍 필기</a></li>
   <li><a href="#k-inkfile">필기 파일 · PDF</a></li>
   <li><a href="#k-dict">📖 사전</a></li>
@@ -113,7 +113,7 @@
   <tr><th><kbd>Enter</kbd></th><td>원본 보기</td></tr>
   <tr><th><kbd>+</kbd> <kbd>−</kbd></th><td>글자 확대·축소</td></tr>
   <tr><th><kbd>s</kbd> · <kbd>m</kbd> · <kbd>r</kbd></th><td>읽어주기 · 내가 읽기 · 녹음</td></tr>
-  <tr><th><kbd>d</kbd> · <kbd>w</kbd> · <kbd>f</kbd></th><td>사전 · 단어장 · 화면가득 보기</td></tr>
+  <tr><th><kbd>d</kbd> · <kbd>t</kbd> · <kbd>w</kbd> · <kbd>f</kbd></th><td>사전 · 번역 · 단어장 · 화면가득 보기</td></tr>
   <tr><th><kbd>Ctrl</kbd>+<kbd>Z</kbd></th><td>필기 되돌리기</td></tr>
 </table>
 <h3>나가기 · 뒤로 가기</h3>
@@ -131,7 +131,8 @@
   <tr><th>📖 사전</th><td>낱말 뜻 찾기 켜기·끄기</td></tr>
   <tr><th>🔖 책갈피 · 📝 포스트잇 · ✨ 표시</th><td>지금 구절에 남기기</td></tr>
   <tr><th>📑 모아보기</th><td>책갈피·포스트잇·표시 목록</td></tr>
-  <tr><th>📋 복사 · 📤 보내기</th><td>지금 구절 복사·공유</td></tr>
+  <tr><th>🌐 번역</th><td>지금 구절 번역 (사전 옆)</td></tr>
+  <tr><th>📤 보내기</th><td>지금 구절 공유 (공유 창에서 복사도 됨)</td></tr>
   <tr><th>🖍 필기</th><td>필기 도구 열기</td></tr>
   <tr><th>📜 화면가득</th><td>문서 전체를 이어서 보기</td></tr>
   <tr><th>📄 원본</th><td>원본 보기</td></tr>
@@ -180,8 +181,13 @@
   <li><b>📂 불러오기…</b>: 저장해 둔 파일(.json .csv .txt .html)을 지금 문서에 다시 붙입니다. 구절 글이 같은 곳을 찾아 붙이므로 다른 기기에서도 됩니다. 이미 있는 것과 합쳐지고, 찾지 못한 수를 알려 줍니다. 한국어·영어로 저장한 파일 모두 불러올 수 있습니다.</li>
 </ul>
 
-<h2 id="k-copy">8. 📋 복사 · 📤 보내기</h2>
-<p>📋 복사는 지금 구절을 <code>“구절” — 문서 이름</code> 꼴로 복사합니다. 📤 보내기는 휴대폰의 공유 창(문자·메신저·메일 등)을 엽니다. 공유 창이 없는 기기에서는 복사해 둡니다.</p>
+<h2 id="k-copy">8. 🌐 번역 · 📤 보내기</h2>
+<ul>
+  <li><b>🌐 번역</b>(기능키 줄의 사전 옆, 키보드 <kbd>t</kbd>): 지금 구절을 번역해 아래 창에 보여 줍니다. <b>자동</b>이면 한국어 구절은 영어로, 다른 말은 한국어로 옮기고, 창 위에서 일본어·중국어 등 다른 말을 고를 수 있습니다.</li>
+  <li>번역 창을 연 채로 구절을 넘기면 새 구절도 바로 번역합니다. 🔊 번역 듣기, 📋 번역 복사, <b>파파고 ↗ · 구글 번역 ↗</b>로 그 사이트에서 열기도 됩니다. 뒤로 가기나 ✕로 닫습니다.</li>
+  <li>번역은 구글 번역을 쓰고, 안 되면 MyMemory를 씁니다(인터넷 필요).</li>
+  <li><b>📤 보내기</b>는 지금 구절을 <code>“구절” — 문서 이름</code> 꼴로 휴대폰의 공유 창(문자·메신저·메일, 복사 등)에 넘깁니다. 공유 창이 없는 기기에서는 복사해 둡니다.</li>
+</ul>
 
 <h2 id="k-ink">9. 🖍 필기</h2>
 <ul>
@@ -286,7 +292,7 @@
 <h2 id="k-data">20. 저장 · 개인정보</h2>
 <ul>
   <li>문서, 읽던 곳, 필기, 책갈피·포스트잇, 단어장, 녹음, 배경 사진은 모두 <b>이 기기의 브라우저 안에만</b> 저장되고 서버로 보내지 않습니다.</li>
-  <li>인터넷으로 보내는 것은 사전에서 찾는 낱말(사전 서버), 크롬 음성 인식의 소리(구글)뿐입니다.</li>
+  <li>인터넷으로 보내는 것은 사전에서 찾는 낱말(사전 서버), 🌐 번역을 누른 구절의 글(구글 번역 또는 MyMemory), 크롬 음성 인식의 소리(구글)뿐입니다.</li>
   <li>브라우저 데이터를 지우면 함께 지워지므로, 필기 파일 · 녹음 파일 · 모아보기 · 단어장 백업으로 미리 저장해 두세요.</li>
 </ul>
 
@@ -315,7 +321,7 @@
   <li><a href="#e-flow">📜 Full screen view</a></li>
   <li><a href="#e-marks">Bookmarks · notes · marks</a></li>
   <li><a href="#e-collect">📑 Collected · export</a></li>
-  <li><a href="#e-copy">📋 Copy · 📤 Share</a></li>
+  <li><a href="#e-copy">🌐 Translate · 📤 Share</a></li>
   <li><a href="#e-ink">🖍 Ink</a></li>
   <li><a href="#e-inkfile">Ink files · PDF</a></li>
   <li><a href="#e-dict">📖 Dictionary</a></li>
@@ -363,7 +369,7 @@
   <tr><th><kbd>Enter</kbd></th><td>Original view</td></tr>
   <tr><th><kbd>+</kbd> <kbd>−</kbd></th><td>Zoom text</td></tr>
   <tr><th><kbd>s</kbd> · <kbd>m</kbd> · <kbd>r</kbd></th><td>Read aloud · I read · Record</td></tr>
-  <tr><th><kbd>d</kbd> · <kbd>w</kbd> · <kbd>f</kbd></th><td>Dictionary · Wordbook · Full screen view</td></tr>
+  <tr><th><kbd>d</kbd> · <kbd>t</kbd> · <kbd>w</kbd> · <kbd>f</kbd></th><td>Dictionary · Translate · Wordbook · Full screen view</td></tr>
   <tr><th><kbd>Ctrl</kbd>+<kbd>Z</kbd></th><td>Undo ink</td></tr>
 </table>
 <h3>Exit · back button</h3>
@@ -381,7 +387,8 @@
   <tr><th>📖 Dictionary</th><td>Word lookup on / off</td></tr>
   <tr><th>🔖 Bookmark · 📝 Sticky note · ✨ Marks</th><td>Leave them on the current verse</td></tr>
   <tr><th>📑 Collected</th><td>List of bookmarks, notes and marks</td></tr>
-  <tr><th>📋 Copy · 📤 Share</th><td>Copy or share the current verse</td></tr>
+  <tr><th>🌐 Translate</th><td>Translate the current verse (next to Dictionary)</td></tr>
+  <tr><th>📤 Share</th><td>Share the current verse (the share sheet can also copy)</td></tr>
   <tr><th>🖍 Ink</th><td>Open the ink tools</td></tr>
   <tr><th>📜 Full screen</th><td>See the whole document as one page</td></tr>
   <tr><th>📄 Original</th><td>Original view</td></tr>
@@ -430,8 +437,13 @@
   <li><b>📂 Import…</b>: puts a saved file (.json .csv .txt .html) back on the current document. Items are placed by matching the verse text, so it works on another device. They are merged with existing ones and you are told how many could not be found. Files saved in Korean or English both work.</li>
 </ul>
 
-<h2 id="e-copy">8. 📋 Copy · 📤 Share</h2>
-<p>📋 Copy copies the current verse as <code>“verse” — document name</code>. 📤 Share opens the phone's share sheet (messages, chat apps, mail …). On devices without a share sheet the verse is copied instead.</p>
+<h2 id="e-copy">8. 🌐 Translate · 📤 Share</h2>
+<ul>
+  <li><b>🌐 Translate</b> (next to Dictionary in the function bar, key <kbd>t</kbd>) translates the current verse in a panel at the bottom. With <b>Auto</b>, Korean verses go to English and others to your app language (English verses to Korean); pick Japanese, Chinese and more at the top of the panel.</li>
+  <li>Keep the panel open while turning verses and each new verse is translated. 🔊 listen, 📋 copy the translation, or open it in <b>Papago ↗ · Google Translate ↗</b>. Close with back or ✕.</li>
+  <li>Translations come from Google Translate, or MyMemory if that fails (internet needed).</li>
+  <li><b>📤 Share</b> hands the verse as <code>“verse” — document name</code> to the phone's share sheet (messages, chat apps, mail, copy …). On devices without a share sheet the verse is copied instead.</li>
+</ul>
 
 <h2 id="e-ink">9. 🖍 Ink</h2>
 <ul>
@@ -537,7 +549,7 @@
 <h2 id="e-data">20. Storage · privacy</h2>
 <ul>
   <li>Documents, reading position, ink, bookmarks and notes, the wordbook, recordings and the background photo are all stored <b>only in this browser on this device</b> and never sent to a server.</li>
-  <li>The only things sent over the internet are the words you look up (to the dictionary server) and, in Chrome, your voice for speech recognition (to Google).</li>
+  <li>The only things sent over the internet are the words you look up (to the dictionary server), the verse you press 🌐 Translate on (to Google Translate or MyMemory) and, in Chrome, your voice for speech recognition (to Google).</li>
   <li>Clearing browser data deletes them too, so keep backups with ink files, recordings files, Collected exports and wordbook backups.</li>
 </ul>
 

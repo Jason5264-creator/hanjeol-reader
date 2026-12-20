@@ -1,8 +1,8 @@
 // 오프라인용 캐시: 한 번 열어 본 뒤에는 인터넷 없이도 동작
-const VERSION = 'hanjeol-v0.18.4';   // js/app.js 의 APP_VERSION 과 같이 바꾼다
+const VERSION = 'hanjeol-v0.19.0';   // js/app.js 의 APP_VERSION 과 같이 바꾼다
 const SHELL = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest', 'icons/icon.svg',
-  'js/app.js', 'js/parsers.js', 'js/segment.js', 'js/figures.js', 'js/ink.js', 'js/storage.js', 'js/dict.js', 'js/wordbook.js', 'js/speech.js', 'js/recorder.js', 'js/csv.js', 'js/i18n.js', 'js/i18n-en.js', 'help.html',
+  'js/app.js', 'js/parsers.js', 'js/segment.js', 'js/figures.js', 'js/translate.js', 'js/ink.js', 'js/storage.js', 'js/dict.js', 'js/wordbook.js', 'js/speech.js', 'js/recorder.js', 'js/csv.js', 'js/i18n.js', 'js/i18n-en.js', 'help.html',
   'vendor/jszip.min.js', 'vendor/cfb.min.js', 'vendor/pdf-lib.min.js', 'js/pdfexport.js',
   'vendor/pdfjs/pdf.min.mjs', 'vendor/pdfjs/pdf.worker.min.mjs',
 ];

@@ -38,9 +38,9 @@ switch with **🌐 한국어 / English** on the home screen or ⚙ Settings → 
 | Swipe right / up | Previous verse (long text scrolls first; swipe again at the end to move on) |
 | Pinch | Text bigger / smaller (also in the original view) |
 | Long press (~0.5 s) | Ink tools appear; keep moving without lifting to draw |
-| `⋯` bottom right | Function bar: 🔊 Read aloud · 🎤 I read · 🎙 Record · 📖 Dictionary · 🔖 Bookmark · 📝 Sticky note · ✨ Marks · 📑 Collected · 📋 Copy · 📤 Share · 🖍 Ink · 📜 Full screen · 📄 Original · A−/A+ · 🗂 Wordbook · ⚙ Settings · ⏏ Exit |
+| `⋯` bottom right | Function bar: 🔊 Read aloud · 🎤 I read · 🎙 Record · 📖 Dictionary · 🌐 Translate · 🔖 Bookmark · 📝 Sticky note · ✨ Marks · 📑 Collected · 📤 Share · 🖍 Ink · 📜 Full screen · 📄 Original · A−/A+ · 🗂 Wordbook · ⚙ Settings · ⏏ Exit |
 | Pen (S Pen · Apple Pencil) | Draws right away (pressure sensitive). A light pen tap = next verse |
-| Keyboard | `→`/Space next · `←` previous · `Enter` original · `+`/`−` zoom · `s` read aloud · `m` I read · `r` record · `d` dictionary · `w` wordbook · `f` full screen view · `Ctrl+Z` undo |
+| Keyboard | `→`/Space next · `←` previous · `Enter` original · `+`/`−` zoom · `s` read aloud · `m` I read · `r` record · `d` dictionary · `t` translate · `w` wordbook · `f` full screen view · `Ctrl+Z` undo |
 
 All gestures can be changed under ⚙ Settings → **Gestures**. The current version is shown at the top of ⚙ Settings, with **Check for updates** / **⬆ Update to v…**.
 
@@ -52,7 +52,8 @@ All gestures can be changed under ⚙ Settings → **Gestures**. The current ver
 - **Bookmarks · sticky notes · marks** (underline, wavy, double, dotted lines, color fills, icons), collected in **📑 Collected**, exportable as `.txt`, `.csv`, `.html` or `.json` and importable again (files saved in either language).
 - **Ink**: highlighters, colored pencils, ballpoint and fountain pens, eraser (whole stroke / rubbed part), width and opacity sliders, straight solid / dashed / double lines, undo. The toolbar folds into one small row once you pick a tool or start drawing (▲ opens it). Export and import ink files (`.json`).
 - **🖼 Pictures, photos and tables as one page**: each is shown whole as one verse with its caption, right after the paragraph that refers to it ("Figure 3", "Table 2", "그림 3" …) or in its original place. Tap ⤢ to enlarge; a 🖼 button on the referring verse opens it. Settings → Figures · tables. Word, PowerPoint, HWP and HWPX: pictures and tables (also pictures in table cells); PDF: pictures only.
-- **Copy · share** a verse with the document name.
+- **🌐 Translate** the current verse (Google Translate, MyMemory as a fallback; Auto: Korean → English, others → your app language; Japanese, Chinese and more), with links to Papago and Google Translate.
+- **Share** a verse with the document name.
 - **Skips page numbers, headers, footers and footnotes** while reading (can be turned off).
 - **Backgrounds**: preset or custom colors, brightness, and a background photo / watermark.
 - **Dictionary**: English (Free Dictionary, English Wiktionary) and Korean (Korean Wiktionary) with base-form detection. For English users the English→Korean Wiktionary is off by default.
