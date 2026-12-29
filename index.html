@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-  <meta name="theme-color" content="#000000">
+  <meta name="theme-color" content="#0d1218">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -19,14 +19,25 @@
   <!-- 시작 화면 -->
   <section id="home" class="screen">
     <div class="home-inner">
-      <h1>한절 리더</h1>
-      <p class="sub">문서를 한 구절씩, 어두운 화면에서.</p>
+      <header class="brand">
+        <span class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26" fill="none">
+            <defs><linearGradient id="brandInk" x1="4" y1="6" x2="28" y2="27" gradientUnits="userSpaceOnUse"><stop stop-color="#eab35d"/><stop offset="1" stop-color="#8fbfa6"/></linearGradient></defs>
+            <path d="M16 8.8C13.9 7.3 11.1 6.5 7.5 6.5c-1 0-1.9.1-2.7.2v16.2c.8-.1 1.7-.2 2.7-.2 3.6 0 6.4.8 8.5 2.3 2.1-1.5 4.9-2.3 8.5-2.3 1 0 1.9.1 2.7.2V6.7c-.8-.1-1.7-.2-2.7-.2-3.6 0-6.4.8-8.5 2.3Z" stroke="url(#brandInk)" stroke-width="1.9" stroke-linejoin="round"/>
+            <path d="M16 8.8v16.2" stroke="#eab35d" stroke-width="1.9" stroke-linecap="round"/>
+          </svg>
+        </span>
+        <div class="brand-text">
+          <h1>한절 리더</h1>
+          <p class="sub">문서를 한 구절씩, 어두운 화면에서.</p>
+        </div>
+      </header>
       <div class="home-actions">
         <button id="openBtn" class="primary">문서 열기</button>
         <button id="sampleBtn">예시 글로 해 보기</button>
         <button id="homeWords">🗂 단어장</button>
       </div>
-      <p class="formats">PDF · HWP · HWPX · DOCX · PPTX · TXT</p>
+      <p class="formats"><span>PDF</span><span>HWP</span><span>HWPX</span><span>DOCX</span><span>PPTX</span><span>TXT</span></p>
       <div id="dropHint" class="drop-hint">여기로 파일을 끌어다 놓아도 됩니다</div>
 
       <h2 id="recentTitle" hidden>최근 문서</h2>
@@ -38,7 +49,7 @@
         <button type="button" data-setlang="en">English</button>
       </div>
 
-      <details class="help" open>
+      <details class="help">
         <summary>사용법</summary>
         <table data-only="ko" data-noi18n>
           <tr><th>오른쪽 가장자리 톡 · 왼쪽으로 밀기</th><td>다음 구절 )</td></tr>
@@ -406,6 +417,7 @@
           <option value="gray">짙은 회색</option>
           <option value="navy">짙은 남색</option>
           <option value="sepia">어두운 갈색</option>
+          <option value="paper">종이</option>
           <option value="custom">직접 고르기</option>
         </select>
       </label>

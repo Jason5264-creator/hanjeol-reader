@@ -42,7 +42,7 @@ Rest a finger or a pen on the screen for a moment and the highlighter and colore
 
 Your ink is saved on this device, so it is still there when you open the same document again. Now choose Open another document in the menu and try a PDF, Word or HWP file.`;
 
-const APP_VERSION = '0.19.0';   // sw.js 의 VERSION 과 같이 바꾼다
+const APP_VERSION = '0.20.0';   // sw.js 의 VERSION 과 같이 바꾼다
 
 const DEFAULTS = {
   fontScale: 1, theme: 'black', bgColor: '#101820', fgColor: '#ece8df', bgLight: 0,
@@ -295,7 +295,7 @@ function showVerse(i, dir = 0) {
     clearWordHL();
     ink.strokes = state.ink[verseKey(v)] ? [...state.ink[verseKey(v)]] : [];
     syncInkFrame();
-    store.save('pos:' + state.id, { p: v.p, s: v.s });
+    store.save('pos:' + state.id, { p: v.p, s: v.s, i, n });
     updateMarkBadges();
     updateFigRefs();
     if (!$('transSheet').hidden) runTrans();   // 번역 창이 열려 있으면 넘긴 구절도 번역
@@ -3514,7 +3514,7 @@ function bindFlow() {
     state.flowPick = i;
     markFlowCur(i);
     state.idx = i;
-    store.save('pos:' + state.id, { p: state.verses[i].p, s: state.verses[i].s });
+    store.save('pos:' + state.id, { p: state.verses[i].p, s: state.verses[i].s, i, n: state.verses.length });
   });
   // 필기: 필기 모드이거나 펜이면 바로, 손가락은 길게 누르면 (길게 누르기 = 필기일 때)
   let fd = null, fLong = 0, suppressClick = false;
@@ -3730,7 +3730,9 @@ async function renderRecent() {
     const open = document.createElement('button');
     open.className = 'open';
     const pos = store.load('pos:' + r.id, null);
-    open.innerHTML = `<span></span><small>${new Date(r.time).toLocaleDateString(locale)}${pos ? tl(' · 읽던 곳부터') : ''}</small>`;
+    // 읽은 위치 진행률: 새로 저장된 위치에는 구절 번호(i)와 전체 수(n)가 함께 있어 퍼센트를 보여 준다
+    const pct = pos && Number.isFinite(pos.i) && pos.n > 1 ? Math.max(1, Math.min(100, Math.round(((pos.i + 1) / pos.n) * 100))) : 0;
+    open.innerHTML = `<span></span><small>${new Date(r.time).toLocaleDateString(locale)}${pos ? tl(' · 읽던 곳부터') : ''}${pct ? ' · ' + pct + '%' : ''}</small>${pct ? `<span class="rprog" aria-hidden="true"><i style="width:${pct}%"></i></span>` : ''}`;
     open.firstChild.textContent = r.name;
     open.onclick = async () => {
       const rec = await store.getRecent(r.id);
