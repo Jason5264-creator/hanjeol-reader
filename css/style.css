@@ -791,7 +791,7 @@ body.flow-on .edge-hint { display: none; }
 /* ---------- ⭕ 올가미 (선택) ---------- */
 .tool.lasso::after { content: ""; position: absolute; inset: 8px; border-radius: 50%; border: 2.5px dashed var(--c); }
 #tbOpts .only-lasso { display: none; }
-#tbOpts[data-kind="lasso"] .not-eraser, #tbOpts[data-kind="lasso"] .only-eraser { display: none; }
+#tbOpts[data-kind="lasso"] .tb-range, #tbOpts[data-kind="lasso"] .not-eraser, #tbOpts[data-kind="lasso"] .only-eraser { display: none; }
 #tbOpts[data-kind="lasso"] .only-lasso { display: inline; color: var(--accent); font-size: .82rem; }
 #lassoLayer { position: fixed; inset: 0; width: 100vw; height: 100vh; z-index: 8; pointer-events: none; }
 #lassoHL { position: fixed; inset: 0; z-index: 8; pointer-events: none; }
