@@ -247,7 +247,7 @@ canvas.ink { position: absolute; inset: 0; width: 100%; height: 100%; pointer-ev
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   #menuBtn { background: color-mix(in srgb, var(--panel) 94%, transparent); }
   #fnbar, #toolbar, #speechBar { background: rgba(17, 24, 33, .95) !important; }
-  #dictSheet, #transSheet { background: rgba(14, 20, 28, .97) !important; }
+  #dictSheet, #transSheet, #lassoSheet { background: rgba(14, 20, 28, .97) !important; }
 }
 
 /* 유리 판 공통: 반투명 블러 + 가는 하이라이트 보더 */
@@ -600,7 +600,7 @@ body:has(#fnbar:not([hidden])) #myVoice { bottom: auto; top: calc(52px + env(saf
 #origContent p.skipped { opacity: .4; font-size: .8em; }
 
 /* 떠 있는 조절 줄·사전 창은 배경색과 상관없이 늘 어두운 판이므로, 글자도 늘 밝게 */
-#fnbar, #toolbar, #speechBar, #dictSheet, #transSheet, #myVoice {
+#fnbar, #toolbar, #speechBar, #dictSheet, #transSheet, #lassoSheet, #myVoice {
   --fg: var(--glass-fg); --dim: var(--glass-dim); --panel: #1a222c; --line: var(--glass-line); color: var(--fg);
 }
 
