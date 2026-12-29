@@ -2,6 +2,7 @@ import { tl, isEn, locale, enOf, translateDOM, resolveLang } from './i18n.js';
 import { parseFile, loadJSZip, textToParagraphs, renderPdfPage, pdfPageSize, pdfRangeRects, pdfHit } from './parsers.js';
 import { segmentDocument, isSkippedPara } from './segment.js';
 import { InkLayer, FlowInk, TOOLS, KIND_NAMES, DEFAULT_OPTS as INK_DEFAULTS, drawSample } from './ink.js';
+import { LassoOverlay, assessLoop, pointInPolygon, polygonBounds, pickFromHits } from './lasso.js';
 import * as store from './storage.js';
 import { lookup, cleanWord, wordLang, externalLinks } from './dict.js';
 import * as wb from './wordbook.js';
@@ -42,7 +43,7 @@ Rest a finger or a pen on the screen for a moment and the highlighter and colore
 
 Your ink is saved on this device, so it is still there when you open the same document again. Now choose Open another document in the menu and try a PDF, Word or HWP file.`;
 
-const APP_VERSION = '0.20.0';   // sw.js 의 VERSION 과 같이 바꾼다
+const APP_VERSION = '0.21.0';   // sw.js 의 VERSION 과 같이 바꾼다
 
 const DEFAULTS = {
   fontScale: 1, theme: 'black', bgColor: '#101820', fgColor: '#ece8df', bgLight: 0,
@@ -79,6 +80,7 @@ const state = {
   drawMode: false,
   fnbar: false,     // 기능키 줄
   dictMode: false,  // 사전 모드
+  transText: null,  // 올가미로 고른 글을 번역할 때 (null 이면 지금 구절)
   screen: 'home',
 };
 
@@ -89,6 +91,10 @@ flowInk.onErase = () => persistFlowInk();
 const origInk = new FlowInk($('origInk'), $('origInk'), () => visibleOrigAnchors());
 origInk.onErase = () => persistOrigInk();
 ink.onErase = () => persistInk();
+
+// ⭕ 올가미(선택): 필기 획과 따로 움직이는 투명 캔버스 · 고른 결과
+const lassoLayer = new LassoOverlay($('lassoLayer'));
+const lasso = { active: false, sel: null };
 
 /* ================= 공통 ================= */
 
@@ -107,7 +113,7 @@ function busy(on, text) {
 }
 
 function show(screen) {
-  if (screen !== state.screen) { closeDict(); closeTrans(); if (screen !== 'reader' && state.dictMode) setDictMode(false); }
+  if (screen !== state.screen) { clearLassoSelection(); closeDict(); closeTrans(); if (screen !== 'reader' && state.dictMode) setDictMode(false); }
   if (screen !== 'reader' && speech.mode) stopSpeech();
   state.screen = screen;
   for (const s of ['home', 'reader', 'original', 'wordbook']) $(s).hidden = s !== screen;
@@ -130,6 +136,7 @@ function syncBackGuard() {
 
 function backStep() {
   for (const d of ['figView', 'helpDialog', 'menu', 'noteDialog', 'marksDialog', 'decoDialog', 'inkDialog', 'recDialog']) if ($(d).open) { $(d).close(); return; }
+  if (!$('lassoSheet').hidden) { clearLassoSelection(); return; }
   if (!$('dictSheet').hidden || state.dictMode) { setDictMode(false); closeDict(); clearWordHL(); return; }
   if (!$('transSheet').hidden) { closeTrans(); return; }
   if (state.drawMode) { setDrawMode(false); return; }
@@ -282,6 +289,7 @@ function showVerse(i, dir = 0) {
   const el = $('verse');
   const render = () => {
     state.idx = i;
+    clearLassoSelection();
     const v = state.verses[i];
     el.classList.toggle('is-fig', !!v.fig);
     if (v.fig) renderFigure(el, v);
@@ -298,7 +306,7 @@ function showVerse(i, dir = 0) {
     store.save('pos:' + state.id, { p: v.p, s: v.s, i, n });
     updateMarkBadges();
     updateFigRefs();
-    if (!$('transSheet').hidden) runTrans();   // 번역 창이 열려 있으면 넘긴 구절도 번역
+    if (!$('transSheet').hidden) { state.transText = null; runTrans(); }   // 번역 창이 열려 있으면 넘긴 구절도 번역
     onVerseShown();
   };
   clearTimeout(animTimer);
@@ -1009,6 +1017,7 @@ function setTbMini(on) {
 }
 
 function markTool() {
+  if (settings.tool !== 'lasso') clearLassoSelection();
   document.querySelectorAll('#tools .tool').forEach(b => b.classList.toggle('sel', b.dataset.id === settings.tool));
   syncInkOpts();
 }
@@ -1033,6 +1042,13 @@ function syncInkOpts() {
   flowInk.opts = o;
   origInk.opts = o;
   const kind = t.tool;
+  if (kind === 'lasso') {
+    // 올가미는 굵기·투명도·선 모양이 없다: 견본과 짧은 안내만
+    $('tbOpts').dataset.kind = kind;
+    $('tbKind').textContent = KIND_NAMES.lasso;
+    if (!$('toolbar').hidden) drawSample($('tbPreview'), t, o);
+    return;
+  }
   const [wKey, wRange, aKey, aRange] = INK_KINDS[kind] || INK_KINDS.pen;
   $('tbOpts').dataset.kind = kind;
   const w = $('tbWidth');
@@ -1070,6 +1086,7 @@ function bindInkOpts() {
 
 function setDrawMode(on) {
   state.drawMode = on;
+  if (!on) clearLassoSelection();
   $('flow').classList.toggle('drawing', on && !!state.flow);
   const inOrig = on && state.screen === 'original';
   $('origScroll').classList.toggle('drawing', inOrig);
@@ -1334,6 +1351,350 @@ function refreshVerseText() {
   if (state.screen === 'reader' && v) { renderVerseText($('verse'), v.text); applyVerseDeco(); syncInkFrame(); }
 }
 
+/* ================= ⭕ 올가미 (선택) ================= */
+// 필기 도구 모음의 올가미를 고른 동안에만: 자유곡선으로 감싼 글자를 골라
+// 사전 · 번역 · 단어장 · 복사 · AI 질문으로 이어 준다. 올가미는 필기로 저장되지 않는다.
+
+const LASSO_KIND = { word: () => tl('낱말'), phrase: () => tl('문장'), verse: () => tl('구절 전체'), multi: () => tl('여러 구절') };
+
+function isLasso() { return currentTool().tool === 'lasso'; }
+
+function lassoBegin(x, y) {
+  clearLassoSelection();
+  lasso.active = true;
+  lassoLayer.begin(x, y);
+}
+
+function lassoMove(x, y) { if (lasso.active) lassoLayer.move(x, y); }
+
+function lassoCancel() {
+  if (!lasso.active) return;
+  lasso.active = false;
+  lassoLayer.cancel();
+}
+
+function lassoEnd() {
+  if (!lasso.active) return;
+  lasso.active = false;
+  const pts = lassoLayer.end();
+  lassoFinish(pts);
+}
+
+function clearLassoSelection() {
+  const sh = $('lassoSheet');
+  if (sh && !sh.hidden) sh.hidden = true;
+  const hl = $('lassoHL');
+  if (hl) hl.textContent = '';
+  lasso.sel = null;
+  lassoLayer.clear();
+}
+
+// 글자마다 화면 사각형(Range)과 가운데 좌표를 잰다
+function measureChars(el) {
+  const text = el.textContent || '';
+  const rects = new Array(text.length).fill(null);
+  const pos = new Array(text.length).fill(null);
+  const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+  const r = document.createRange();
+  let node, base = 0;
+  while ((node = walker.nextNode())) {
+    const s = node.nodeValue || '';
+    for (let i = 0; i < s.length; i++) {
+      r.setStart(node, i);
+      r.setEnd(node, i + 1);
+      const q = r.getBoundingClientRect();
+      if (q.width > 0.1 && q.height > 0.1) {
+        rects[base + i] = q;
+        pos[base + i] = [(q.left + q.right) / 2, (q.top + q.bottom) / 2];
+      }
+    }
+    base += s.length;
+  }
+  return { text, rects, pos };
+}
+
+function pickInElement(el, verseIdx, poly, centroid) {
+  const m = measureChars(el);
+  if (!m.text.trim()) return null;
+  const hits = new Uint8Array(m.text.length);
+  for (let i = 0; i < hits.length; i++) {
+    const p = m.pos[i];
+    if (p && pointInPolygon(p[0], p[1], poly)) hits[i] = 1;
+  }
+  const pick = pickFromHits(m.text, hits, { centroid, charPos: m.pos });
+  if (!pick) return null;
+  const selRects = [], wordRects = [];
+  for (let i = pick.start; i < pick.end; i++) if (m.rects[i]) selRects.push(m.rects[i]);
+  const w = pick.words[pick.primaryIdx] || [pick.start, pick.end];
+  for (let i = w[0]; i < w[1]; i++) if (m.rects[i]) wordRects.push(m.rects[i]);
+  const v = state.verses[verseIdx];
+  const nonSpace = m.text.replace(/\s+/g, '').length;
+  const selLen = pick.text.replace(/\s+/g, '').length;
+  const coverage = nonSpace ? selLen / nonSpace : 1;
+  return { ...pick, verseIdx, verseText: v?.text || m.text, hlRects: selRects, primaryRects: wordRects, coverage };
+}
+
+const rectsCenter = rs => {
+  if (!rs || !rs.length) return null;
+  let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
+  for (const q of rs) { l = Math.min(l, q.left); t = Math.min(t, q.top); r = Math.max(r, q.right); b = Math.max(b, q.bottom); }
+  return [(l + r) / 2, (t + b) / 2];
+};
+
+// 여러 구절에서 고른 조각들을 하나의 선택으로 묶는다
+function finalizeSel(parts) {
+  if (!parts || !parts.length) return null;
+  parts.sort((a, b) => a.verseIdx - b.verseIdx);
+  let main = parts[0];
+  if (parts.length > 1) {
+    let bd = Infinity;
+    for (const p of parts) {
+      const c = rectsCenter(p.primaryRects);
+      if (!c) continue;
+      const d = Math.hypot(c[0] - p.centroidX, c[1] - p.centroidY);
+      if (d < bd) { bd = d; main = p; }
+    }
+  }
+  let text = parts[0].text;
+  for (let i = 1; i < parts.length; i++) {
+    const sameP = state.verses[parts[i].verseIdx]?.p === state.verses[parts[i - 1].verseIdx]?.p;
+    text += (sameP ? ' ' : '\n') + parts[i].text;
+  }
+  const allWhole = parts.every(p => p.mode === 'verse');
+  const kind = parts.length > 1 ? 'multi' : allWhole ? 'verse' : (parts[0].mode === 'word' ? 'word' : 'phrase');
+  return {
+    text, kind, parts,
+    verseIdx: main.verseIdx,
+    verseText: main.verseText,
+    primaryWord: main.primary || '',
+    primaryRects: main.primaryRects || [],
+    hlRects: parts.flatMap(p => p.hlRects || []),
+  };
+}
+
+function lassoSelectVerse(poly, centroid) {
+  const v = curVerse();
+  if (!v || v.fig) return null;
+  const pick = pickInElement($('verse'), state.idx, poly, centroid);
+  if (!pick) return null;
+  pick.centroidX = centroid[0]; pick.centroidY = centroid[1];
+  return finalizeSel([pick]);
+}
+
+function lassoSelectSpans(root, selector, poly, centroid) {
+  if (!root) return null;
+  const bb = polygonBounds(poly);
+  const parts = [];
+  for (const sp of root.querySelectorAll(selector)) {
+    if (!sp.textContent.trim()) continue;
+    const r = sp.getBoundingClientRect();
+    if (r.right < bb.l - 10 || r.left > bb.r + 10 || r.bottom < bb.t - 10 || r.top > bb.b + 10) continue;
+    const i = +sp.dataset.i;
+    if (!Number.isFinite(i) || !state.verses[i]) continue;
+    const pick = pickInElement(sp, i, poly, centroid);
+    if (pick) { pick.centroidX = centroid[0]; pick.centroidY = centroid[1]; parts.push(pick); }
+  }
+  // 여러 구절이 걸렸을 때, 옆 구절의 첫 글자만 스친 조각은 버린다
+  let kept = parts;
+  if (parts.length > 1) {
+    const strong = parts.filter(p => (p.coverage ?? 1) >= 0.08 && (p.mode !== 'run' || p.text.length >= 2));
+    if (strong.length) kept = strong;
+  }
+  return finalizeSel(kept);
+}
+
+// PDF 원본 보기: 글자가 캔버스에 그려지므로 구절 조각(pdfVerseRects)이 올가미 안에 들어온 구절을 고른다
+function lassoSelectPdf(poly, centroid) {
+  const bb = polygonBounds(poly);
+  const parts = [];
+  for (const pg of pdfPages) {
+    if (!pg || !pg.vp) continue;
+    const pr = pg.el.getBoundingClientRect();
+    if (pr.right < bb.l - 4 || pr.left > bb.r + 4 || pr.bottom < bb.t - 4 || pr.top > bb.b + 4) continue;
+    state.verses.forEach((v, i) => {
+      if (v.fig) return;
+      const para = state.doc.paragraphs[v.p];
+      if (!para || para.page !== pg.pn) return;
+      const rects = pdfVerseRects(v, pg);
+      if (!rects.length) return;
+      const hl = [];
+      for (const r of rects) {
+        const L = pr.left + r.x, T = pr.top + r.y;
+        const q = { left: L, top: T, right: L + r.w, bottom: T + r.h };
+        if (q.right < bb.l || q.left > bb.r || q.bottom < bb.t || q.top > bb.b) continue;
+        // 구절 조각 안의 3x3 점 가운데 4곳 이상이 올가미 안이면 그 조각을 고른 것으로 본다
+        let inside = 0;
+        for (let gy = 0; gy < 3; gy++) for (let gx = 0; gx < 3; gx++) {
+          const x = L + r.w * (gx === 0 ? 0.15 : gx === 1 ? 0.5 : 0.85);
+          const y = T + r.h * (gy === 0 ? 0.2 : gy === 1 ? 0.5 : 0.8);
+          if (pointInPolygon(x, y, poly)) inside++;
+        }
+        if (inside >= 4) hl.push(q);
+      }
+      if (!hl.length) return;
+      parts.push({
+        text: v.text, mode: 'verse', verseIdx: i, verseText: v.text,
+        primary: '', primaryRects: [], hlRects: hl, centroidX: centroid[0], centroidY: centroid[1],
+      });
+    });
+  }
+  return finalizeSel(parts);
+}
+
+// 같은 줄의 글자 사각형들을 가로로 이어 하나의 밝은 상자로
+function mergeRects(rects) {
+  const list = [];
+  for (const q of rects || []) {
+    if (!q || q.width < 0.5 || q.height < 0.5) continue;
+    list.push({ l: q.left, t: q.top, r: q.right, b: q.bottom });
+  }
+  list.sort((a, b) => a.t - b.t || a.l - b.l);
+  const out = [];
+  for (const q of list) {
+    let hit = null;
+    for (const o of out) {
+      if (Math.abs(o.t - q.t) < 5 && Math.abs(o.b - q.b) < 5 && q.l <= o.r + 3 && q.r >= o.l - 3) { hit = o; break; }
+    }
+    if (hit) { hit.l = Math.min(hit.l, q.l); hit.r = Math.max(hit.r, q.r); hit.t = Math.min(hit.t, q.t); hit.b = Math.max(hit.b, q.b); }
+    else out.push({ ...q });
+  }
+  return out;
+}
+
+function drawLassoHL(sel) {
+  const box = $('lassoHL');
+  box.textContent = '';
+  const pm = mergeRects(sel.primaryRects);
+  for (const q of mergeRects(sel.hlRects)) {
+    const d = document.createElement('div');
+    if (pm.some(p => q.l <= p.r + 2 && q.r >= p.l - 2 && q.t <= p.b + 2 && q.b >= p.t - 2)) d.className = 'primary';
+    Object.assign(d.style, { left: (q.l - 2) + 'px', top: (q.t - 1) + 'px', width: (q.r - q.l + 4) + 'px', height: (q.b - q.t + 3) + 'px' });
+    box.appendChild(d);
+  }
+}
+
+function lassoContext(sel) {
+  const v = state.verses[sel.verseIdx];
+  return { sentence: sel.verseText || v?.text || sel.text, doc: state.name, docId: state.id, key: v ? verseKey(v) : null };
+}
+
+function lassoWbWord(sel) {
+  const pw = cleanWord(sel.primaryWord || '');
+  return pw || sel.text.trim();
+}
+
+function updateLassoWbBtn() {
+  const sel = lasso.sel;
+  if (!sel) return;
+  const w = lassoWbWord(sel);
+  const have = w ? wb.findAny(w, w, wordLang(w)) : null;
+  const b = $('lassoWordbook');
+  b.textContent = have ? tl('★ 단어장에 있음') : tl('🗂 단어장');
+  b.classList.toggle('on', !!have);
+}
+
+function aiQuestion(sel) {
+  const name = docTitle();
+  const whole = sel.kind === 'verse' || sel.kind === 'multi';
+  const q = whole
+    ? tl('다음 글의 뜻과 배경을 설명해 주세요:') + '\n\n' + sel.text
+    : tl('다음 문장에서 "{0}" 부분이 무슨 뜻인지 설명해 주세요:', [sel.text]) + '\n\n'
+      + (sel.parts.length > 1 ? sel.parts.map(p => p.verseText || p.text).join(' ') : (sel.verseText || sel.text));
+  return name ? q + '\n— ' + name : q;
+}
+
+function showLassoSheet(sel) {
+  lasso.sel = sel;
+  drawLassoHL(sel);
+  $('lassoTitle').textContent = '⭕ ' + tl('선택');
+  $('lassoKind').textContent = (LASSO_KIND[sel.kind] || (() => ''))();
+  $('lassoText').textContent = sel.text;
+  const word = cleanWord(sel.primaryWord || '');
+  $('lassoDict').hidden = !word;
+  $('lassoDictWord').textContent = word && word !== sel.text.trim() ? '· ' + word : '';
+  const hint = $('lassoHint');
+  if (word && sel.kind !== 'word') { hint.textContent = tl('대표 낱말: {0}', [word]); hint.hidden = false; }
+  else { hint.textContent = ''; hint.hidden = true; }
+  updateLassoWbBtn();
+  $('lassoSheet').hidden = false;
+}
+
+function lassoFinish(pts) {
+  const res = assessLoop(pts);
+  if (!res.ok) {
+    lassoLayer.clear();
+    toast(res.reason === 'open' ? tl('동그라미를 닫아 주세요')
+      : (res.reason === 'small' || res.reason === 'short') ? tl('조금 더 크게 동그라미를 그려 보세요')
+      : tl('동그라미를 그려 보세요'));
+    return;
+  }
+  const bb = res.bbox;
+  const center = [(bb.l + bb.r) / 2, (bb.t + bb.b) / 2];
+  let sel = null;
+  if (state.screen === 'original') {
+    sel = state.doc?.kind === 'pdf'
+      ? lassoSelectPdf(pts, center)
+      : lassoSelectSpans($('origContent'), '#origContent .s[data-i]:not(.ofig)', pts, center);
+  } else if (state.flow) {
+    sel = lassoSelectSpans($('flowText'), '#flowText .fv[data-i]:not(.fig)', pts, center);
+  } else if (state.screen === 'reader') {
+    sel = lassoSelectVerse(pts, center);
+  }
+  if (!sel) {
+    lassoLayer.clear();
+    toast(tl('올가미 안에 낱말이 없습니다'));
+    return;
+  }
+  lassoLayer.freeze(pts);
+  showLassoSheet(sel);
+}
+
+function bindLasso() {
+  $('lassoClose').onclick = () => clearLassoSelection();
+  $('lassoDict').onclick = () => {
+    const sel = lasso.sel;
+    if (!sel) return;
+    const word = cleanWord(sel.primaryWord || '');
+    if (!word) return;
+    const rects = (sel.primaryRects && sel.primaryRects.length) ? sel.primaryRects : sel.hlRects;
+    const ctx = lassoContext(sel);
+    clearLassoSelection();
+    openDict({ word, rects, context: ctx });
+  };
+  $('lassoTrans').onclick = () => {
+    const sel = lasso.sel;
+    if (!sel) return;
+    const text = sel.text;
+    clearLassoSelection();
+    openTransFor(text);
+  };
+  $('lassoWordbook').onclick = () => {
+    const sel = lasso.sel;
+    if (!sel) return;
+    const w = lassoWbWord(sel);
+    if (!w) return;
+    const lang = wordLang(w);
+    const have = wb.findAny(w, w, lang);
+    if (have) { wb.remove(have.id); toast(tl('단어장에서 뺐습니다')); }
+    else {
+      wb.add({ word: w, base: w, lang, meaning: '', ...lassoContext(sel) });
+      toast(tl('단어장에 저장했습니다'));
+    }
+    updateLassoWbBtn();
+    refreshVerseText();
+  };
+  $('lassoCopy').onclick = async () => {
+    const sel = lasso.sel;
+    if (!sel) return;
+    toast((await copyText(sel.text)) ? tl('📋 복사했습니다') : tl('복사하지 못했습니다'));
+  };
+  $('lassoAi').onclick = async () => {
+    const sel = lasso.sel;
+    if (!sel) return;
+    toast((await copyText(aiQuestion(sel))) ? tl('🤖 AI 질문을 복사했습니다') : tl('복사하지 못했습니다'));
+  };
+}
+
 /* ================= 단어장 화면 ================= */
 
 let wbReturn = 'home';
@@ -1569,7 +1930,7 @@ stage.addEventListener('pointerdown', e => {
 
   if (ptrs.size === 2) {
     clearTimeout(longTimer);
-    if (g?.type === 'draw') ink.cancel();
+    if (g?.type === 'draw') { if (g.lasso) lassoCancel(); else ink.cancel(); }
     edgeHint(null, null);
     g = { type: 'pinch', d0: pinchDist() || 1, s0: settings.fontScale };
     return;
@@ -1585,7 +1946,8 @@ stage.addEventListener('pointerdown', e => {
   if (state.drawMode || (base.pen && settings.penDraws)) {
     g = { ...base, type: 'draw' };
     syncInkFrame();
-    ink.begin(currentTool(), e.clientX, e.clientY, e.pressure);
+    if (isLasso()) { g.lasso = true; lassoBegin(e.clientX, e.clientY); }
+    else ink.begin(currentTool(), e.clientX, e.clientY, e.pressure);
     return;
   }
   g = { ...base, type: 'pending', sy: $('scroller').scrollTop, edge: edgeAt(e.clientX) };
@@ -1609,7 +1971,8 @@ stage.addEventListener('pointerdown', e => {
     g.fromLong = true;
     syncInkFrame();
     const p = ptrs.get(e.pointerId);
-    ink.begin(currentTool(), p.x, p.y, 0.5);
+    if (isLasso()) { g.lasso = true; lassoBegin(p.x, p.y); }
+    else ink.begin(currentTool(), p.x, p.y, 0.5);
   }, LONG_MS);
 });
 
@@ -1628,8 +1991,10 @@ stage.addEventListener('pointermove', e => {
 
   if (g.type === 'dict') { dictPoint(e.clientX, e.clientY, false); return; }
   if (g.type === 'draw') {
-    const evs = e.getCoalescedEvents?.() || [e];
-    for (const ce of evs) ink.move(ce.clientX, ce.clientY, ce.pointerType === 'pen' ? ce.pressure : 0.5);
+    const evs = e.getCoalescedEvents?.() || [];
+    const list = evs.length ? evs : [e];
+    if (g.lasso) { for (const ce of list) lassoMove(ce.clientX, ce.clientY); return; }
+    for (const ce of list) ink.move(ce.clientX, ce.clientY, ce.pointerType === 'pen' ? ce.pressure : 0.5);
     return;
   }
   if (g.type === 'pending' && g.max > MOVE_TOL) {
@@ -1641,6 +2006,7 @@ stage.addEventListener('pointermove', e => {
     g.type = Math.abs(dy) > Math.abs(dx) && canScroll ? 'scroll' : 'swipe';
   }
   if (g.type === 'scroll') {
+    if (lasso.sel) clearLassoSelection();
     $('scroller').scrollTop = g.sy - dy;
     syncInkFrame();
   }
@@ -1660,10 +2026,10 @@ function finish(e, cancelled) {
   const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
   const dt = performance.now() - g.t0;
   const type = g.type;
-  const pen = g.pen, max = g.max, edge = g.edge;
+  const pen = g.pen, max = g.max, edge = g.edge, wasLasso = !!g.lasso;
   g = null;
   if (edge) edgeHint(null, null);
-  if (cancelled) { if (type === 'draw') ink.cancel(); return; }
+  if (cancelled) { if (type === 'draw') { if (wasLasso) lassoCancel(); else ink.cancel(); } return; }
 
   if (type === 'dict') {
     // 손을 떼면 그 낱말을 바로 찾는다 (이미 떠 있으면 그대로)
@@ -1673,8 +2039,9 @@ function finish(e, cancelled) {
 
   if (type === 'draw') {
     // 펜으로 살짝 톡 → 그림이 아니라 톡으로 처리
-    if (pen && !state.drawMode && max < 6 && dt < 250) { ink.cancel(); tap(e.clientX, e.clientY); return; }
-    if (ink.end()) persistInk();
+    if (pen && !state.drawMode && max < 6 && dt < 250) { if (wasLasso) lassoCancel(); else ink.cancel(); tap(e.clientX, e.clientY); return; }
+    if (wasLasso) lassoEnd();
+    else if (ink.end()) persistInk();
     return;
   }
   if (type === 'pending') {
@@ -1778,6 +2145,7 @@ function markColor(v) {
 
 async function openOriginal() {
   if (!state.doc) return;
+  clearLassoSelection();
   show('original');
   $('origTitle').textContent = state.name;
   $('origDim').hidden = state.doc.kind !== 'pdf';
@@ -1796,6 +2164,7 @@ async function openOriginal() {
 }
 
 function closeOriginal() {
+  clearLassoSelection();
   if (state.drawMode) setDrawMode(false);
   show('reader');
   ink.resize();
@@ -2160,15 +2529,21 @@ $('inkExportPdf').onclick = exportOrigPdf;
 const origDraw = bindAnchoredDraw($('origScroll'), origInk, persistOrigInk, origEm);
 let origRaf = 0;
 $('origScroll').addEventListener('scroll', () => {
+  if (lasso.sel) clearLassoSelection();
   if (!origRaf) origRaf = requestAnimationFrame(() => { origRaf = 0; origInk.redraw(); });
 }, { passive: true });
 
 function bindAnchoredDraw(el, layer, persist, em) {
   const st = { suppress: false };
   let d = null, longT = 0;
-  const start = (x, y, pr) => { layer.em = em(); layer.begin(currentTool(), x, y, pr); d.drawing = true; };
+  const start = (x, y, pr) => {
+    d.lasso = isLasso();
+    if (d.lasso) lassoBegin(x, y);
+    else { layer.em = em(); layer.begin(currentTool(), x, y, pr); }
+    d.drawing = true;
+  };
   el.addEventListener('pointerdown', e => {
-    if (d) { if (d.drawing) { layer.cancel(); } clearTimeout(longT); d = null; return; }   // 두 손가락 → 그리기 멈춤
+    if (d) { if (d.drawing) { if (d.lasso) lassoCancel(); else layer.cancel(); } clearTimeout(longT); d = null; return; }   // 두 손가락 → 그리기 멈춤
     const pen = e.pointerType === 'pen';
     d = { id: e.pointerId, x0: e.clientX, y0: e.clientY, drawing: false, pen };
     if (state.drawMode || (pen && settings.penDraws)) { start(e.clientX, e.clientY, pen ? e.pressure : 0.5); return; }
@@ -2187,21 +2562,25 @@ function bindAnchoredDraw(el, layer, persist, em) {
     if (!d || d.id !== e.pointerId) return;
     if (d.drawing) {
       const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
-      for (const ce of (evs.length ? evs : [e])) layer.move(ce.clientX, ce.clientY, d.pen ? ce.pressure : 0.5);
+      for (const ce of (evs.length ? evs : [e])) {
+        if (d.lasso) lassoMove(ce.clientX, ce.clientY);
+        else layer.move(ce.clientX, ce.clientY, d.pen ? ce.pressure : 0.5);
+      }
     } else if (Math.hypot(e.clientX - d.x0, e.clientY - d.y0) > MOVE_TOL) { d.moved = true; clearTimeout(longT); }
   });
   const up = e => {
     if (!d || d.id !== e.pointerId) return;
     clearTimeout(longT);
     if (d.drawing) {
-      if (layer.end()) persist();
+      if (d.lasso) lassoEnd();
+      else if (layer.end()) persist();
       st.suppress = true;
       setTimeout(() => { st.suppress = false; }, 400);
     }
     d = null;
   };
   el.addEventListener('pointerup', up);
-  el.addEventListener('pointercancel', e => { if (d?.drawing) layer.cancel(); up(e); });
+  el.addEventListener('pointercancel', e => { if (d?.drawing) { if (d.lasso) lassoCancel(); else layer.cancel(); } up(e); });
   el.addEventListener('touchmove', e => { if ((d?.drawing || state.drawMode) && e.touches.length === 1) e.preventDefault(); }, { passive: false });
   return st;
 }
@@ -3453,6 +3832,7 @@ function setFlowScale(s) {
 
 function setFlow(on) {
   if (on === !!state.flow || (on && !state.verses.length)) return;
+  clearLassoSelection();
   if (on) {
     if (speech.mode) stopSpeech();
     setDrawMode(false); setDictMode(false); closeDict();
@@ -3498,7 +3878,10 @@ function setFlow(on) {
 
 function bindFlow() {
   const f = $('flow');
-  f.addEventListener('scroll', () => { if (!flowRaf) flowRaf = requestAnimationFrame(syncFlowCount); }, { passive: true });
+  f.addEventListener('scroll', () => {
+    if (lasso.sel) clearLassoSelection();
+    if (!flowRaf) flowRaf = requestAnimationFrame(syncFlowCount);
+  }, { passive: true });
   f.addEventListener('click', e => {
     const sp = e.target.closest('.fv');
     if (!sp) return;
@@ -3519,8 +3902,9 @@ function bindFlow() {
   // 필기: 필기 모드이거나 펜이면 바로, 손가락은 길게 누르면 (길게 누르기 = 필기일 때)
   let fd = null, fLong = 0, suppressClick = false;
   const startDraw = (x, y, pr) => {
-    flowInk.em = flowFontPx();
-    flowInk.begin(currentTool(), x, y, pr);
+    fd.lasso = isLasso();
+    if (fd.lasso) lassoBegin(x, y);
+    else { flowInk.em = flowFontPx(); flowInk.begin(currentTool(), x, y, pr); }
     fd.drawing = true;
   };
   f.addEventListener('pointerdown', e => {
@@ -3547,21 +3931,25 @@ function bindFlow() {
     if (!fd || fd.id !== e.pointerId) return;
     if (fd.drawing) {
       const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
-      for (const ce of (evs.length ? evs : [e])) flowInk.move(ce.clientX, ce.clientY, fd.pen ? ce.pressure : 0.5);
+      for (const ce of (evs.length ? evs : [e])) {
+        if (fd.lasso) lassoMove(ce.clientX, ce.clientY);
+        else flowInk.move(ce.clientX, ce.clientY, fd.pen ? ce.pressure : 0.5);
+      }
     } else if (Math.hypot(e.clientX - fd.x0, e.clientY - fd.y0) > MOVE_TOL) { fd.moved = true; clearTimeout(fLong); }
   });
   const up = e => {
     if (!fd || fd.id !== e.pointerId) return;
     clearTimeout(fLong);
     if (fd.drawing) {
-      if (flowInk.end()) persistFlowInk();
+      if (fd.lasso) lassoEnd();
+      else if (flowInk.end()) persistFlowInk();
       suppressClick = true;
       setTimeout(() => { suppressClick = false; }, 400);
     }
     fd = null;
   };
   f.addEventListener('pointerup', up);
-  f.addEventListener('pointercancel', e => { if (fd?.drawing) flowInk.cancel(); up(e); });
+  f.addEventListener('pointercancel', e => { if (fd?.drawing) { if (fd.lasso) lassoCancel(); else flowInk.cancel(); } up(e); });
   // 그리는 동안은 화면이 밀리지 않게
   f.addEventListener('touchmove', e => { if (fd?.drawing || state.drawMode) e.preventDefault(); }, { passive: false });
   f.addEventListener('click', e => { if (suppressClick || state.drawMode) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
@@ -3581,6 +3969,17 @@ function toggleTrans() {
   if (!$('transSheet').hidden) { closeTrans(); return; }
   if (state.dictMode) setDictMode(false);
   closeDict();
+  state.transText = null;
+  $('transSheet').hidden = false;
+  syncBackGuard();
+  runTrans();
+}
+
+// 올가미로 고른 글만 번역 (번역 창을 닫거나 구절을 넘기면 원래대로 지금 구절을 번역)
+function openTransFor(text) {
+  if (state.dictMode) setDictMode(false);
+  closeDict();
+  state.transText = text;
   $('transSheet').hidden = false;
   syncBackGuard();
   runTrans();
@@ -3589,6 +3988,7 @@ function toggleTrans() {
 function closeTrans() {
   if ($('transSheet').hidden) return;
   $('transSheet').hidden = true;
+  state.transText = null;
   transReq++;
   speechSynthesis?.cancel?.();
 }
@@ -3596,7 +3996,7 @@ function closeTrans() {
 async function runTrans() {
   const v = curVerse();
   const src = $('transSrc'), out = $('transOut'), by = $('transBy');
-  const text = (v?.fig ? (v.fig.caption || '') : v?.text || '').trim();
+  const text = (state.transText != null ? state.transText : (v?.fig ? (v.fig.caption || '') : v?.text || '')).trim();
   src.textContent = text;
   out.className = 'loading';
   by.textContent = '';
@@ -3799,6 +4199,7 @@ function init() {
   bindLangHelp();
   bindFigView();
   bindTrans();
+  bindLasso();
 
   $('openBtn').onclick = () => $('fileInput').click();
   $('sampleBtn').onclick = openSample;
@@ -3931,6 +4332,7 @@ function init() {
   // 키보드
   addEventListener('keydown', e => {
     if ($('menu').open || e.target.matches('input, select, textarea')) return;
+    if (!$('lassoSheet').hidden && e.key === 'Escape') { clearLassoSelection(); return; }
     if (state.screen === 'reader' && state.flow) {
       // 화면가득 보기: 화살표·스페이스는 그대로 스크롤
       if (e.key === 'Escape' || e.key === 'f') setFlow(false);
@@ -3974,6 +4376,7 @@ function init() {
   });
 
   addEventListener('resize', () => {
+    lassoLayer.resize();
     if (state.screen === 'reader') { applyFont(); ink.resize(); syncInkFrame(); }
     if (state.flow) { flowInk.resize(); flowInk.redraw(); }
     if (state.screen === 'original') { origInk.resize(); origInk.redraw(); }
