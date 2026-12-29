@@ -20,9 +20,10 @@ export const TOOLS = [
   { id: 'fountain-fg', tool: 'fountain', color: 'fg', label: tl('글자색 만년필') },
   { id: 'fountain-blue', tool: 'fountain', color: '#6f8cff', label: tl('청색 만년필') },
   { id: 'eraser', tool: 'eraser', color: '#999', label: tl('지우개') },
+  { id: 'lasso', tool: 'lasso', color: 'var(--accent)', label: tl('올가미 (선택)') },
 ];
 
-export const KIND_NAMES = { hl: tl('형광펜'), pen: tl('색연필'), ball: tl('볼펜'), fountain: tl('만년필'), eraser: tl('지우개') };
+export const KIND_NAMES = { hl: tl('형광펜'), pen: tl('색연필'), ball: tl('볼펜'), fountain: tl('만년필'), eraser: tl('지우개'), lasso: tl('올가미 (선택)') };
 
 export const HL_ALPHA = 0.42;   // 형광펜 기본 진하기
 const BASE_W = { hl: 1.05, pen: 0.09, ball: 0.045, fountain: 0.085 }; // 굵기 (글자 크기 배)
@@ -319,6 +320,21 @@ export function drawSample(canvas, tool, opts) {
     ctx.beginPath(); ctx.arc(r.width / 2, r.height / 2, rad, 0, Math.PI * 2);
     ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.fill();
     ctx.setLineDash([3, 3]); ctx.strokeStyle = '#ccc'; ctx.lineWidth = 1.5; ctx.stroke();
+    return;
+  }
+  if (tool.tool === 'lasso') {
+    // 견본: 앰버 점선 올가미 고리
+    layer.strokes = [];
+    layer.clearCanvas();
+    const ctx = canvas.getContext('2d');
+    const c = getComputedStyle(document.body).getPropertyValue('--accent').trim() || '#eab35d';
+    ctx.save();
+    ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.setLineDash([4, 3]); ctx.lineCap = 'round';
+    ctx.shadowColor = c; ctx.shadowBlur = 5;
+    ctx.beginPath();
+    ctx.ellipse(r.width / 2, r.height / 2, r.width * 0.34, r.height * 0.30, -0.18, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
     return;
   }
   const k = tool.tool;

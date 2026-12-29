@@ -62,6 +62,7 @@
           <tr><th>오른쪽·위로 밀기</th><td>이전 구절 <small>(글이 길면 위아래로 밀어 스크롤하고, 끝에서 한 번 더 밀면 넘어감)</small></td></tr>
           <tr><th>두 손가락 벌리기·오므리기</th><td>글자 확대·축소</td></tr>
           <tr><th>길게 누르기</th><td>형광펜·색연필·볼펜·만년필·지우개 도구가 나타남 → 그대로 움직이면 칠해짐 (아래 줄에서 굵기·투명도·선 모양(자유·실선·점선·두줄)·지우개 크기 조절)</td></tr>
+          <tr><th>⭕ 올가미 (선택)</th><td>필기 도구에서 <b>⭕ 올가미</b>를 고르고 낱말·문장을 동그랗게 감싸면 선택 → 📖 사전 · 🌐 번역 · 🗂 단어장 · 📋 복사 · 🤖 AI 질문(복사)</td></tr>
           <tr><th>내 맘대로</th><td>⋯ 설정 → <b>손가락 동작</b>에서 톡·톡톡·네 방향 밀기·길게 누르기에 할 일을 고를 수 있음</td></tr>
           <tr><th>🔖 책갈피 · 📝 포스트잇</th><td>기능키 줄에서 지금 구절에 책갈피를 꽂거나 메모를 붙임. 📑 모아보기에서 골라 바로 가기</td></tr>
           <tr><th>✨ 표시</th><td>지금 구절에 밑줄·물결줄·두 줄·점선, 색칠, 아이콘(⭐ ❗ ❓ ❤️ 💡 …)을 남김</td></tr>
@@ -85,6 +86,7 @@
           <tr><th>Swipe right / up</th><td>Previous verse <small>(long text scrolls first; swipe again at the end to move on)</small></td></tr>
           <tr><th>Pinch</th><td>Text bigger / smaller</td></tr>
           <tr><th>Long press</th><td>Highlighter, colored pencil, ballpoint, fountain pen and eraser appear → keep moving to draw (adjust width, opacity, line style (free · solid · dashed · double) and eraser size on the bar)</td></tr>
+          <tr><th>⭕ Lasso (select)</th><td>Pick <b>⭕ Lasso</b> in the ink tools and circle a word or sentence → 📖 Dictionary · 🌐 Translate · 🗂 Wordbook · 📋 Copy · 🤖 Ask AI (copy)</td></tr>
           <tr><th>Your way</th><td>⋯ Settings → <b>Gestures</b>: choose what tap, double tap, the four swipes and long press do</td></tr>
           <tr><th>🔖 Bookmark · 📝 Sticky note</th><td>Bookmark the current verse or attach a note from the function bar. Jump to them from 📑 Collected</td></tr>
           <tr><th>✨ Marks</th><td>Leave an underline (wavy, double, dotted), a color fill or an icon (⭐ ❗ ❓ ❤️ 💡 …) on the current verse</td></tr>
@@ -188,6 +190,7 @@
       <div id="tbOpts">
         <canvas id="tbPreview" width="56" height="30" aria-hidden="true"></canvas>
         <b id="tbKind"></b>
+        <span class="only-lasso">손가락이나 펜으로 낱말을 동그랗게 감싸 보세요</span>
         <label class="tb-range"><span id="tbWidthLabel">굵기</span>
           <input type="range" id="tbWidth" min="0.3" max="2" step="0.05" aria-label="굵기">
           <output id="tbWidthVal"></output></label>
@@ -555,6 +558,31 @@
       <p id="transBy"></p>
     </div>
     <div id="transLinks"></div>
+  </div>
+
+  <!-- ⭕ 올가미 선택: 그리는 동안의 앰버 경로와 고른 글자 표시 -->
+  <canvas id="lassoLayer" aria-hidden="true"></canvas>
+  <div id="lassoHL" aria-hidden="true"></div>
+
+  <!-- ⭕ 올가미 선택 결과 -->
+  <div id="lassoSheet" hidden>
+    <div class="dict-head">
+      <strong id="lassoTitle">⭕ 선택</strong>
+      <span id="lassoKind" class="lasso-kind"></span>
+      <span class="grow"></span>
+      <button type="button" id="lassoClose" aria-label="닫기">✕</button>
+    </div>
+    <div id="lassoBody">
+      <p id="lassoText"></p>
+      <p id="lassoHint" class="hint" hidden></p>
+      <div id="lassoActions">
+        <button type="button" id="lassoDict">📖 사전 <small id="lassoDictWord"></small></button>
+        <button type="button" id="lassoTrans">🌐 번역</button>
+        <button type="button" id="lassoWordbook">🗂 단어장</button>
+        <button type="button" id="lassoCopy">📋 복사</button>
+        <button type="button" id="lassoAi">🤖 AI 질문(복사)</button>
+      </div>
+    </div>
   </div>
 
   <dialog id="figView" class="help-dialog">
