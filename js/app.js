@@ -1428,7 +1428,10 @@ function pickInElement(el, verseIdx, poly, centroid) {
   const w = pick.words[pick.primaryIdx] || [pick.start, pick.end];
   for (let i = w[0]; i < w[1]; i++) if (m.rects[i]) wordRects.push(m.rects[i]);
   const v = state.verses[verseIdx];
-  return { ...pick, verseIdx, verseText: v?.text || m.text, hlRects: selRects, primaryRects: wordRects };
+  const nonSpace = m.text.replace(/\s+/g, '').length;
+  const selLen = pick.text.replace(/\s+/g, '').length;
+  const coverage = nonSpace ? selLen / nonSpace : 1;
+  return { ...pick, verseIdx, verseText: v?.text || m.text, hlRects: selRects, primaryRects: wordRects, coverage };
 }
 
 const rectsCenter = rs => {
@@ -1491,7 +1494,13 @@ function lassoSelectSpans(root, selector, poly, centroid) {
     const pick = pickInElement(sp, i, poly, centroid);
     if (pick) { pick.centroidX = centroid[0]; pick.centroidY = centroid[1]; parts.push(pick); }
   }
-  return finalizeSel(parts);
+  // 여러 구절이 걸렸을 때, 옆 구절의 첫 글자만 스친 조각은 버린다
+  let kept = parts;
+  if (parts.length > 1) {
+    const strong = parts.filter(p => (p.coverage ?? 1) >= 0.08 && (p.mode !== 'run' || p.text.length >= 2));
+    if (strong.length) kept = strong;
+  }
+  return finalizeSel(kept);
 }
 
 // PDF 원본 보기: 글자가 캔버스에 그려지므로 구절 조각(pdfVerseRects)이 올가미 안에 들어온 구절을 고른다
