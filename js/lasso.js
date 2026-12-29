@@ -108,7 +108,7 @@ export function segmentWords(text) {
 }
 
 // hits[i] = 글자 i 의 가운데가 올가미 안인지 (0/1, true/false)
-// 낱말을 우선 고른다: 낱말 글자의 절반 이상이 안에 있으면 낱말 전체를 고른다.
+// 낱말을 우선 고른다: 낱말 글자의 절반을 넘게(정확히 절반은 뺌: 이웃 낱말을 살짝 스친 것) 안에 있으면 낱말 전체를 고른다.
 // 하나도 없으면 가장 많이 걸친 낱말(34% 이상) 하나 → 그래도 없으면 걸친 글자 이어짐.
 // 돌려줌: { ok, start, end, text, mode: 'word'|'phrase'|'verse'|'run',
 //          words: [[a,b]..], primaryIdx, primary, primaryStart, primaryEnd } 또는 null
@@ -125,7 +125,7 @@ export function pickFromHits(text, hits, opt = {}) {
   };
   let picked = words.filter(w => {
     const n = countIn(w);
-    return n > 0 && n / (w[1] - w[0]) >= ratio;
+    return n > 0 && n / (w[1] - w[0]) > ratio;
   });
   if (!picked.length) {
     let best = null, bestR = 0;
