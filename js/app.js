@@ -1017,6 +1017,7 @@ function setTbMini(on) {
 }
 
 function markTool() {
+  if (settings.tool !== 'lasso') clearLassoSelection();
   document.querySelectorAll('#tools .tool').forEach(b => b.classList.toggle('sel', b.dataset.id === settings.tool));
   syncInkOpts();
 }
